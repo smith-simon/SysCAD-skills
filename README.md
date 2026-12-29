@@ -29,9 +29,12 @@ With Python 3 installed, run:
 python -m unittest discover -s tests -v
 ```
 
-The tests use only the Python standard library and do not require SysCAD or a
-license. `tests/fixture_project.py` creates independent temporary project copies
-from `tests/fixtures`. The placeholder configuration, project metadata and
+The tests do not require SysCAD or a license. They use the Python standard
+library; when Copilot CLI is installed, they also check actual skill discovery.
+That check is skipped when the CLI is unavailable.
+
+`tests/fixture_project.py` creates independent temporary project copies from
+`tests/fixtures`. The placeholder configuration, project metadata and
 SQLite tables are invented test data, **not validated SysCAD formats**. Future
 capability tests must validate real project formats independently before relying
 on them; do not use a real project as a test target.
