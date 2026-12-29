@@ -1,0 +1,13 @@
+{
+  "name": "syscad-skills",
+  "owner": {
+    "name": "smith-simon"
+  },
+  "plugins": [
+    {
+      "name": "syscad",
+      "description": "Skills for working with SysCAD projects.",
+      "source": "./"
+    }
+  ]
+}
