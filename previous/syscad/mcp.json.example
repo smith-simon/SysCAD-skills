@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "syscad-assistant": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": ["-B", "${workspaceFolder}/.github/skills/syscad-native-automation/scripts/syscad_mcp.py"]
+    }
+  }
+}
