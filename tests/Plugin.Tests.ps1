@@ -43,3 +43,76 @@ Describe "syscad plugin packaging" {
         $readme | Should Match "Python 3\.11\+"
     }
 }
+
+Describe "syscad-clarify packaging" {
+    BeforeAll {
+        $script:repoRoot = Join-Path $PSScriptRoot ".."
+        $script:pluginPath = Join-Path $script:repoRoot ".github\plugin\plugin.json"
+        $script:skillPath = Join-Path $script:repoRoot "skills\syscad-clarify\SKILL.md"
+        $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
+        $script:readmePath = Join-Path $script:repoRoot "README.md"
+    }
+
+    It "registers syscad-clarify in the plugin manifest" {
+        Test-Path $script:pluginPath | Should Be $true
+
+        $plugin = Get-Content -Raw $script:pluginPath | ConvertFrom-Json
+        ($plugin.skills -contains "./skills/syscad-clarify") | Should Be $true
+    }
+
+    It "uses syscad-clarify as both the skill directory and skill name" {
+        Test-Path $script:skillPath | Should Be $true
+
+        $skill = Get-Content -Raw $script:skillPath
+        $skill | Should Match "(?m)^name:\s*syscad-clarify\s*$"
+        $skill | Should Match "(?m)^#\s+"
+        $skill | Should Match "(?i)answer"
+    }
+
+    It "documents local-first and official-help behaviour" {
+        $skill = Get-Content -Raw $script:skillPath
+
+        $skill | Should Match "(?i)local notes"
+        $skill | Should Match "(?i)official"
+        $skill | Should Match "(?i)build"
+        $skill | Should Match "(?i)unconfirmed mismatch"
+        $skill | Should Match "(?i)web"
+    }
+
+    It "provides concise original local notes for the specified topics" {
+        Test-Path $script:notesPath | Should Be $true
+
+        $notes = Get-Content -Raw $script:notesPath
+        $notes | Should Match "(?i)PGM"
+        $notes | Should Match "(?i)Tags"
+        $notes | Should Match "(?i)Project files"
+        $notes | Should Match "(?i)Command scripts"
+        $notes | Should Match "(?i)Tag import/export"
+        $notes | Should Match "(?i)Reactions and species"
+        $notes | Should Match "(?i)Solver and convergence"
+    }
+
+    It "contains the two accepted hard-won facts" {
+        $notes = Get-Content -Raw $script:notesPath
+
+        $notes | Should Match "(?i)ReportConditions"
+        $notes | Should Match "(?i)139\.37057"
+        $notes | Should Match "(?i)CSV"
+        $notes | Should Match "(?i)Conditions"
+        $notes | Should Match "(?i)LoadProject"
+        $notes | Should Match "(?i)does not save"
+    }
+
+    It "marks carried hard-won facts unverified until re-verified" {
+        $notes = Get-Content -Raw $script:notesPath
+
+        $notes | Should Match "(?i)unverified"
+        $notes | Should Match "(?i)139\.37100"
+    }
+
+    It "adds syscad-clarify to installation instructions" {
+        $readme = Get-Content -Raw $script:readmePath
+
+        $readme | Should Match "syscad-clarify"
+    }
+}
