@@ -32,6 +32,21 @@ $cfgDirectories = @(
     }
 )
 
+function Assert-SysCadTestProjectMarker {
+    param(
+        [string]$MarkerPath,
+        [string]$DestinationRoot,
+        [string]$Action
+    )
+
+    if (-not (Test-Path -LiteralPath $MarkerPath -PathType Leaf)) {
+        throw "Refusing ${Action}: destination has no SysCAD test-project marker: $DestinationRoot"
+    }
+    if ((Get-Content -Raw -LiteralPath $MarkerPath).Trim() -ne "SysCAD-TestProjects") {
+        throw "Refusing ${Action}: destination marker is invalid: $DestinationRoot"
+    }
+}
+
 if (-not (Test-Path -LiteralPath $SysCadRoot -PathType Container)) {
     throw "SysCAD installation root not found: $SysCadRoot"
 }
@@ -59,20 +74,10 @@ foreach ($entry in $projects + $cfgDirectories) {
 }
 
 if ($Reset -and (Test-Path -LiteralPath $DestinationRoot)) {
-    if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
-        throw "Refusing reset: destination has no SysCAD test-project marker: $DestinationRoot"
-    }
-    if ((Get-Content -Raw -LiteralPath $markerPath).Trim() -ne "SysCAD-TestProjects") {
-        throw "Refusing reset: destination marker is invalid: $DestinationRoot"
-    }
+    Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $DestinationRoot -Action "reset"
     Remove-Item -LiteralPath $DestinationRoot -Recurse -Force
 } elseif (Test-Path -LiteralPath $DestinationRoot) {
-    if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
-        throw "Refusing to reuse an unmarked destination: $DestinationRoot"
-    }
-    if ((Get-Content -Raw -LiteralPath $markerPath).Trim() -ne "SysCAD-TestProjects") {
-        throw "Refusing to reuse destination with invalid marker: $DestinationRoot"
-    }
+    Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $DestinationRoot -Action "reuse"
 }
 
 New-Item -ItemType Directory -Force -Path $DestinationRoot | Out-Null
