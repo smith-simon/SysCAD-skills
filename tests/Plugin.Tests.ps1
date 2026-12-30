@@ -50,6 +50,7 @@ Describe "syscad-clarify packaging" {
         $script:pluginPath = Join-Path $script:repoRoot ".github\plugin\plugin.json"
         $script:skillPath = Join-Path $script:repoRoot "skills\syscad-clarify\SKILL.md"
         $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
+        $script:knowledgePath = Join-Path $script:repoRoot "skills\syscad-clarify\knowledge"
         $script:readmePath = Join-Path $script:repoRoot "README.md"
     }
 
@@ -83,13 +84,39 @@ Describe "syscad-clarify packaging" {
         Test-Path $script:notesPath | Should Be $true
 
         $notes = Get-Content -Raw $script:notesPath
-        $notes | Should Match "(?i)PGM"
-        $notes | Should Match "(?i)Tags"
-        $notes | Should Match "(?i)Project files"
-        $notes | Should Match "(?i)Command scripts"
-        $notes | Should Match "(?i)Tag import/export"
-        $notes | Should Match "(?i)Reactions and species"
-        $notes | Should Match "(?i)Solver and convergence"
+        $notes | Should Match "(?i)PGM language"
+        $notes | Should Match "(?i)Project structure"
+        $notes | Should Match "(?i)Reports"
+        $notes | Should Match "(?i)Automation"
+        $notes | Should Match "(?i)Species"
+        $notes | Should Match "(?i)Convergence"
+        $notes | Should Match "(?i)Dynamic"
+    }
+
+    It "bundles reusable topic knowledge as multiple local files" {
+        Test-Path $script:knowledgePath | Should Be $true
+
+        $topicFiles = @(
+            "01_PGM_Language.md",
+            "03_Species_Reactions.md",
+            "04_Project_Structure.md",
+            "05_Reports_Historian_Automation.md",
+            "07_COM_Automation.md",
+            "10_Convergence_Solver_Strategy.md",
+            "11_Dynamic_Simulation.md",
+            "12_Excel_Archive_Reports.md"
+        )
+
+        foreach ($topicFile in $topicFiles) {
+            Test-Path (Join-Path $script:knowledgePath $topicFile) | Should Be $true
+        }
+    }
+
+    It "routes the skill through the local notes index" {
+        $skill = Get-Content -Raw $script:skillPath
+
+        $skill | Should Match "(?i)local notes"
+        $skill | Should Match "(?i)relevant topic file"
     }
 
     It "contains the two accepted hard-won facts" {
@@ -100,7 +127,7 @@ Describe "syscad-clarify packaging" {
         $notes | Should Match "(?i)CSV"
         $notes | Should Match "(?i)Conditions"
         $notes | Should Match "(?i)LoadProject"
-        $notes | Should Match "(?i)does not save"
+        $notes | Should Match "(?i)without saving"
     }
 
     It "marks carried hard-won facts unverified until re-verified" {
@@ -112,6 +139,10 @@ Describe "syscad-clarify packaging" {
 
     It "retains carried hard-won project and runtime facts" {
         $notes = Get-Content -Raw $script:notesPath
+        $topicFiles = Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md"
+        foreach ($topicFile in $topicFiles) {
+            $notes += Get-Content -Raw $topicFile.FullName
+        }
 
         $notes | Should Match '(?i)\$Connects'
         $notes | Should Match "(?i)SpeciesData\.ini"
