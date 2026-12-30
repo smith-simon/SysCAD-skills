@@ -10,12 +10,12 @@ Use this skill for general SysCAD behaviour questions.
 
 ## Procedure
 
-1. Answer the question first.
-2. Read [the local notes](NOTES.md).
-3. If the notes answer it, use the answer and link the relevant official help.
-4. If the notes do not answer, or the answer depends on the build, look up official SysCAD help.
-5. Ask for the build when it matters and is unknown. State the documentation version used.
-6. If the web or official help cannot be reached, say that current help could not be checked and do not guess.
+1. Read [the local notes](NOTES.md).
+2. If the notes answer it, verify the relevant build and official help link.
+3. If the notes do not answer, or the answer depends on the build, look up official SysCAD help.
+4. Ask for the build when it matters and is unknown. State the documentation version used.
+5. If the web or official help cannot be reached, say that current help could not be checked and do not guess.
+6. Return the answer first, with a short explanation and the relevant official link.
 7. Never copy large help sections. Keep the answer concise and original.
 
 Use official terms and link the help page. Separate:

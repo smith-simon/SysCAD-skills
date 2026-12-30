@@ -110,6 +110,17 @@ Describe "syscad-clarify packaging" {
         $notes | Should Match "(?i)139\.37100"
     }
 
+    It "retains carried hard-won project and runtime facts" {
+        $notes = Get-Content -Raw $script:notesPath
+
+        $notes | Should Match '(?i)\$Connects'
+        $notes | Should Match "(?i)SpeciesData\.ini"
+        $notes | Should Match "(?i)one-solve lag"
+        $notes | Should Match "(?i)Bulk Tag Change"
+        $notes | Should Match "(?i)Archive Reporter"
+        $notes | Should Match "(?i)per-second"
+    }
+
     It "adds syscad-clarify to installation instructions" {
         $readme = Get-Content -Raw $script:readmePath
 

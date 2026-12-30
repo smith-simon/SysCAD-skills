@@ -9,6 +9,7 @@ The notes below are concise. Hard-won facts are **unverified** until re-verified
 - Includes use `>>file.pgm`, with no inline comment and no `$` path tokens.
 - Source defaults do not overwrite values already saved in a project.
 - A PGM does not reload while solving. Force reload with `<owner>.Reload` for every owner of an edited include; an OK file state does not prove reload.
+- Execution order between controllers can cause a one-solve lag.
 - Official reference: [PGMs](https://help.syscad.net/PGMs) and [Example PGM Files](https://help.syscad.net/Example_PGM_Files).
 
 ## Tags
@@ -16,6 +17,7 @@ The notes below are concise. Hard-won facts are **unverified** until re-verified
 - TagList CSV is a `Tag,Value` heading with one full tag per row. Restore with `SetTags` using the original export.
 - PGM, PID, SetTagList, reports and historian configuration refer to tags by name. Check consumers before renaming or removing a tag.
 - Dropdown tags export labels, while PGM code reads numeric indices.
+- Bulk renaming is performed in SysCAD through Bulk Tag Change.
 - Official reference: [SysCAD Files](https://help.syscad.net/SysCAD_Files).
 
 ## Project files
@@ -24,7 +26,10 @@ The notes below are concise. Hard-won facts are **unverified** until re-verified
 - Open `ModelData.db3` with `mode=ro` and set `PRAGMA query_only=ON`; read a complete revision in one transaction.
 - Use a revision in `$Revisions` when `ModelTblState` and `ConnectTblState` are both `Done`.
 - `$Models` maps tags to classes; the class-named table holds the record. Linked submodels may use `<<TableName>>` or `[[...]]`.
+- `$Connects` endpoints include port suffixes.
 - Internal table and column names can change between builds.
+- A species selected in the Cfg, or a model enabled there, does not prove that an instance exists in the project.
+- A project `SpeciesData.ini` may override species data.
 - Official reference: [SysCAD Files](https://help.syscad.net/SysCAD_Files).
 
 ## Command scripts and command line
@@ -39,7 +44,7 @@ The notes below are concise. Hard-won facts are **unverified** until re-verified
 
 - TagTable templates and exports have layouts other than the two-column TagList CSV, including vertical forms with an empty `""` header.
 - Unknown tags in an export may yield blank values while the export reports OK; check the tag count and every value.
-- Official reference: [Tag List and Import/Export](https://help.syscad.net/Tag_Lists).
+- Official reference: [SysCAD Files](https://help.syscad.net/SysCAD_Files).
 
 ## Reactions and species
 
@@ -54,3 +59,8 @@ The notes below are concise. Hard-won facts are **unverified** until re-verified
 - Dynamic tags include `$Solver.Dyn.Time (s)`, `$Solver.Dyn.StepSize (s)`, and `$Solver.Dyn.Scenario.Elapsed.Steps`.
 - Saving and reopening a Dynamic project resets simulation time and counters.
 - Official reference: [Solver Setting - FS Solver](https://help.syscad.net/Solver_Setting_-_FS_Solver).
+
+## Reports and archives
+
+- Archive Reporter (`.sac`) is documented for Dynamic projects. Its `Sum` and `SumTotal` flow values are on a per-second basis.
+- Official reference: [Archive Reporter](https://help.syscad.net/Archive_Reporter).
