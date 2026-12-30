@@ -91,6 +91,24 @@ Describe "Prepare-SysCADTestProjects" {
         Test-Path (Join-Path $destination "keep.txt") | Should Be $true
     }
 
+    It "refuses reuse of an existing directory with an invalid setup marker" {
+        New-Item -ItemType Directory -Force -Path $destination | Out-Null
+        Set-Content -Path (Join-Path $destination ".syscad-test-projects.marker") -Value "wrong-marker"
+        Set-Content -Path (Join-Path $destination "keep.txt") -Value "do not overwrite"
+
+        $threw = $false
+        try {
+            & "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1" `
+                -SysCadRoot $source `
+                -DestinationRoot $destination
+        } catch {
+            $threw = $true
+        }
+
+        $threw | Should Be $true
+        Test-Path (Join-Path $destination "keep.txt") | Should Be $true
+    }
+
     It "fails when a copied project's configured Cfg cannot be resolved" {
         Remove-Item -LiteralPath (Join-Path $source "Examples\03 UnitModels\CfgFiles\General Example.cfg")
 
