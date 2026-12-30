@@ -48,9 +48,18 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 
 ## Coverage and remaining gaps
 
-- Selected projects cover ProBal and Dynamic solver modes, PGM and Model Procedure
-  files, reactions, trends, tag lists, Excel report definitions and a Dynamic
-  archive configuration.
+- | Issue #1 task | Selected coverage | Live status |
+  |---|---|---|
+  | Inspect ProBal units and flows | Cooling Tower Example | Planned; not live-verified |
+  | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Paths and modes verified locally; not live-verified |
+  | Read reactions, equations and extents | Cooling Tower and Dynamic Plant reaction files | File presence only; live verification remains |
+  | PGM and Model Procedure editing | Dynamic Plant PGM and Foundry Model Procedure/PGM files | File presence only; live compilation remains |
+  | Bounded Dynamic runs | Dynamic Plant Example | Planned; not live-verified |
+  | Dynamic archive configuration | Foundry Example | `.sac` and Cfg copied; live reload remains |
+  | Tag lists, trends and Excel reports | Dynamic Plant and Foundry examples | File presence only; live behavior remains |
+
+- The setup helper validates each copied `Project.spj` Cfg path and requires
+  `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
 - Live acceptance requires the maintainer's full licence and SysCAD build
   `139.37100`; this repository does not infer licence availability or verify live
   behaviour.

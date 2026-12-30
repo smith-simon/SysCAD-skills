@@ -20,13 +20,23 @@ Describe "Prepare-SysCADTestProjects" {
             Join-Path $source "ExamplesDynamic\Foundry Example.spf"
         ) | Out-Null
 
-        Set-Content -Path (Join-Path $source "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj") -Value "PrjSolverMode=ProBal"
+        Set-Content -Path (Join-Path $source "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj") -Value @(
+            "PrjSolverMode=ProBal",
+            "CfgFile=`$Prj\..\CfgFiles\General Example.cfg"
+        )
         Set-Content -Path (Join-Path $source "Examples\03 UnitModels\CfgFiles\General Example.cfg") -Value "cfg"
         Set-Content -Path (Join-Path $source "Examples\03 UnitModels\CfgFiles\SysCAD.93.db3") -Value "species"
-        Set-Content -Path (Join-Path $source "ExamplesDynamic\Dynamic Plant Example.spf\Project.spj") -Value "PrjSolverMode=Dynamic"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\Dynamic Plant Example.spf\Project.spj") -Value @(
+            "PrjSolverMode=Dynamic",
+            "CfgFile=`$Prj\..\CfgFiles\Dynamic Example.cfg"
+        )
         Set-Content -Path (Join-Path $source "ExamplesDynamic\CfgFiles\Dynamic Example.cfg") -Value "cfg"
         Set-Content -Path (Join-Path $source "ExamplesDynamic\CfgFiles\SysCAD.93.db3") -Value "species"
-        Set-Content -Path (Join-Path $source "ExamplesDynamic\Foundry Example.spf\Project.spj") -Value "PrjSolverMode=Dynamic"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\Foundry Example.spf\Project.spj") -Value @(
+            "PrjSolverMode=Dynamic",
+            "CfgFile=`$Prj\..\CfgFiles\Dynamic Foundry Example.cfg"
+        )
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\CfgFiles\Dynamic Foundry Example.cfg") -Value "cfg"
         Set-Content -Path (Join-Path $source "ExamplesDynamic\Foundry Example.spf\Archive.sac") -Value "archive"
     }
 
@@ -58,6 +68,42 @@ Describe "Prepare-SysCADTestProjects" {
 
         & $script -SysCadRoot $source -DestinationRoot $destination -Reset
 
-        (Get-Content -Raw -Path $project).Trim() | Should Be "PrjSolverMode=ProBal"
+        $restored = Get-Content -Raw -Path $project
+        $restored | Should Match "PrjSolverMode=ProBal"
+        $restored | Should Match "CfgFile="
+    }
+
+    It "refuses reset of an existing directory without a setup marker" {
+        New-Item -ItemType Directory -Force -Path $destination | Out-Null
+        Set-Content -Path (Join-Path $destination "keep.txt") -Value "do not delete"
+
+        $threw = $false
+        try {
+            & "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1" `
+                -SysCadRoot $source `
+                -DestinationRoot $destination `
+                -Reset
+        } catch {
+            $threw = $true
+        }
+
+        $threw | Should Be $true
+        Test-Path (Join-Path $destination "keep.txt") | Should Be $true
+    }
+
+    It "fails when a copied project's configured Cfg cannot be resolved" {
+        Remove-Item -LiteralPath (Join-Path $source "Examples\03 UnitModels\CfgFiles\General Example.cfg")
+
+        $threw = $false
+        try {
+            & "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1" `
+                -SysCadRoot $source `
+                -DestinationRoot $destination `
+                -Reset
+        } catch {
+            $threw = $true
+        }
+
+        $threw | Should Be $true
     }
 }
