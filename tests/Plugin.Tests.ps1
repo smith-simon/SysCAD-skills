@@ -97,14 +97,24 @@ Describe "syscad-clarify packaging" {
         Test-Path $script:knowledgePath | Should Be $true
 
         $topicFiles = @(
+            "00_README.md",
             "01_PGM_Language.md",
+            "02_Unit_Operations.md",
             "03_Species_Reactions.md",
             "04_Project_Structure.md",
             "05_Reports_Historian_Automation.md",
+            "06_Troubleshooting_FAQ.md",
             "07_COM_Automation.md",
+            "08_PGM_Worked_Examples.md",
+            "09_Unit_Op_Configuration.md",
             "10_Convergence_Solver_Strategy.md",
             "11_Dynamic_Simulation.md",
-            "12_Excel_Archive_Reports.md"
+            "12_Excel_Archive_Reports.md",
+            "13_File_Editing_Safety.md",
+            "14_AI_Project_Inspection.md",
+            "15_Modelling_Control_Practice.md",
+            "ASSISTANT_POLICY.md",
+            "EVIDENCE.md"
         )
 
         foreach ($topicFile in $topicFiles) {
@@ -114,9 +124,19 @@ Describe "syscad-clarify packaging" {
 
     It "routes the skill through the local notes index" {
         $skill = Get-Content -Raw $script:skillPath
+        $notes = Get-Content -Raw $script:notesPath
 
         $skill | Should Match "(?i)local notes"
         $skill | Should Match "(?i)relevant topic file"
+        $notes | Should Match "(?i)02 Unit Operations"
+        $notes | Should Match "(?i)06 Troubleshooting"
+        $notes | Should Match "(?i)08 PGM Worked Examples"
+        $notes | Should Match "(?i)09 Unit Op Configuration"
+        $notes | Should Match "(?i)13 File Editing Safety"
+        $notes | Should Match "(?i)14 Project Inspection"
+        $notes | Should Match "(?i)15 Modelling Control Practice"
+        $notes | Should Match "(?i)Assistant Policy"
+        $notes | Should Match "(?i)Evidence"
     }
 
     It "contains the two accepted hard-won facts" {
