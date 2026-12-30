@@ -1,0 +1,63 @@
+Describe "Prepare-SysCADTestProjects" {
+    BeforeEach {
+        $script:root = Join-Path $env:TEMP ("SysCAD-Test-" + [guid]::NewGuid())
+        $script:source = Join-Path $root "Source"
+        $script:destination = Join-Path $root "WorkingCopies"
+
+        New-Item -ItemType Directory -Force -Path (
+            Join-Path $source "Examples\03 UnitModels\Cooling Tower Example.spf"
+        ) | Out-Null
+        New-Item -ItemType Directory -Force -Path (
+            Join-Path $source "Examples\03 UnitModels\CfgFiles"
+        ) | Out-Null
+        New-Item -ItemType Directory -Force -Path (
+            Join-Path $source "ExamplesDynamic\Dynamic Plant Example.spf"
+        ) | Out-Null
+        New-Item -ItemType Directory -Force -Path (
+            Join-Path $source "ExamplesDynamic\CfgFiles"
+        ) | Out-Null
+        New-Item -ItemType Directory -Force -Path (
+            Join-Path $source "ExamplesDynamic\Foundry Example.spf"
+        ) | Out-Null
+
+        Set-Content -Path (Join-Path $source "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj") -Value "PrjSolverMode=ProBal"
+        Set-Content -Path (Join-Path $source "Examples\03 UnitModels\CfgFiles\General Example.cfg") -Value "cfg"
+        Set-Content -Path (Join-Path $source "Examples\03 UnitModels\CfgFiles\SysCAD.93.db3") -Value "species"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\Dynamic Plant Example.spf\Project.spj") -Value "PrjSolverMode=Dynamic"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\CfgFiles\Dynamic Example.cfg") -Value "cfg"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\CfgFiles\SysCAD.93.db3") -Value "species"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\Foundry Example.spf\Project.spj") -Value "PrjSolverMode=Dynamic"
+        Set-Content -Path (Join-Path $source "ExamplesDynamic\Foundry Example.spf\Archive.sac") -Value "archive"
+    }
+
+    AfterEach {
+        Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It "copies ProBal and Dynamic working projects with their Cfg dependencies" {
+        & "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1" `
+            -SysCadRoot $source `
+            -DestinationRoot $destination `
+            -Reset
+
+        Test-Path (Join-Path $destination "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj") | Should Be $true
+        Test-Path (Join-Path $destination "Examples\03 UnitModels\CfgFiles\General Example.cfg") | Should Be $true
+        Test-Path (Join-Path $destination "Examples\03 UnitModels\CfgFiles\SysCAD.93.db3") | Should Be $true
+        Test-Path (Join-Path $destination "ExamplesDynamic\Dynamic Plant Example.spf\Project.spj") | Should Be $true
+        Test-Path (Join-Path $destination "ExamplesDynamic\CfgFiles\Dynamic Example.cfg") | Should Be $true
+        Test-Path (Join-Path $destination "ExamplesDynamic\CfgFiles\SysCAD.93.db3") | Should Be $true
+        Test-Path (Join-Path $destination "ExamplesDynamic\Foundry Example.spf\Archive.sac") | Should Be $true
+    }
+
+    It "restores the baseline from the installation copy" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+
+        $project = Join-Path $destination "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj"
+        Set-Content -Path $project -Value "changed working copy"
+
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+
+        (Get-Content -Raw -Path $project).Trim() | Should Be "PrjSolverMode=ProBal"
+    }
+}
