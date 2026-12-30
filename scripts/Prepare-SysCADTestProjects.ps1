@@ -70,6 +70,9 @@ if ($Reset -and (Test-Path -LiteralPath $DestinationRoot)) {
     if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
         throw "Refusing to reuse an unmarked destination: $DestinationRoot"
     }
+    if ((Get-Content -Raw -LiteralPath $markerPath).Trim() -ne "SysCAD-TestProjects") {
+        throw "Refusing to reuse destination with invalid marker: $DestinationRoot"
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $DestinationRoot | Out-Null
