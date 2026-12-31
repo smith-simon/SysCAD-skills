@@ -3,6 +3,11 @@
 These are the packaged SysCAD examples used for live test work. They are copied outside
 the repository, opened only as working copies, and restored from the installation.
 
+The Issue #35 live-control spike results are recorded in
+[issue-35-live-spike.md](issue-35-live-spike.md). The read-only live test used
+a dedicated Planning Example copy with `HeatCalculations=Off`; no solve or
+project save was performed.
+
 ## Selected projects
 
 | Project | Relative installed path | Mode | Coverage |
@@ -10,6 +15,7 @@ the repository, opened only as working copies, and restored from the installatio
 | Cooling Tower Example | `Examples\03 UnitModels\Cooling Tower Example.spf` | ProBal | `03 UnitModels\CfgFiles\General Example.cfg`, unit inspection, PGM and live solve work |
 | Dynamic Plant Example | `ExamplesDynamic\Dynamic Plant Example.spf` | Dynamic | `ExamplesDynamic\CfgFiles\Dynamic Example.cfg`, bounded Dynamic runs and PGM work |
 | Foundry Example | `ExamplesDynamic\Foundry Example.spf` | Dynamic | `ExamplesDynamic\CfgFiles\Dynamic Foundry Example.cfg`, `.sac` archive configuration |
+| Planning Example | `ExamplesDynamic\Planning Example.spf` | Dynamic | Read-only live-control test where Energy Balance is unavailable; `HeatCalculations=Off` |
 
 The `SysCAD.93.db3` species database is copied in the same Cfg directory as required.
 
@@ -61,8 +67,11 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 - The setup helper validates each copied `Project.spj` Cfg path and requires
   `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
 - Live acceptance requires the maintainer's full licence and SysCAD build
-  `139.37100`; this repository does not infer licence availability or verify live
-  behaviour.
+  `139.37100`, with license options matching the selected project's settings.
+  Planning Example loaded with `HeatCalculations=Off` on a seat without Energy
+  Balance; no solve was tested. This repository does not infer license
+  availability or generalize that result to projects with heat calculations
+  enabled.
 - For #27, the documented connection query was checked read-only against the
   copied Cooling Tower Example: saved revision 15 contains all six expected
   `CT_001` feed and outlet endpoint pairs, and the database hash was unchanged.
