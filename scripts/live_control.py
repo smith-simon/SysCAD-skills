@@ -515,8 +515,15 @@ def clear_block(boundary, authorization, copilot_session, state_dir, verified_id
 
 def report_tags(boundary, tags, run_dir, workspace_project, authorization, copilot_session,
                 state_dir, timeout=120):
+    exit_codes = []  # every non-zero sender exit seen across both scripts
+
     def result(status, **kw):
-        return {"status": status, **kw}
+        out = {"status": status, **kw}
+        if exit_codes:
+            out["sender_exit_codes"] = list(exit_codes)
+            if status != "ok" and out.get("reason"):
+                out["reason"] += f"; sender exited non-zero earlier (exit code {', '.join(map(str, exit_codes))})"
+        return out
 
     try:
         if len(set(tags)) != len(tags):
@@ -525,7 +532,6 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         if refusal:
             return refusal
 
-        exit_codes = []
         identity = _read_tags(boundary, inst, run_dir,
                               ["PlantModel.System.PrjFile", "PlantModel.System.Version"], timeout,
                               state_dir, copilot_session, exit_codes)
@@ -593,8 +599,7 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         warnings = warnings + [f"sender exited non-zero (exit code {', '.join(map(str, exit_codes))}); "
                                "the unique marker and report were validated instead, but the exit is "
                                "unexplained"]
-    return result("ok", build=version, loaded_project=loaded, warnings=warnings, tags=out,
-                  **({"sender_exit_codes": exit_codes} if exit_codes else {}))
+    return result("ok", build=version, loaded_project=loaded, warnings=warnings, tags=out)
 
 
 class StateDirUnavailable(Exception):
