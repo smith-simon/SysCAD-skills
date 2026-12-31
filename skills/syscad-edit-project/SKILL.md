@@ -42,6 +42,12 @@ Read the actual target first and use only the relevant format guidance:
   extent change touches only that `Extent` line.
 - `.sac` archive configuration (Dynamic): [archive and historian](../../knowledge/reports/archive-and-historian.md).
 - `.ssc` scripts: [command scripts](../../knowledge/automation/command-scripts.md).
+- Excel report definitions (`.xlsx`/`.xlsm`): [Excel reports](../../knowledge/reports/excel.md).
+  To add a tag, run `python scripts/Edit-ExcelReport.py --workbook <file> --sheet <name> --cell <ref> --value <tag>`
+  (plugin root). It rewrites only that worksheet part, backs up a workbook not in git, and
+  refuses, leaving the file unchanged, when content would be lost (binary `.xls`/`.xlsb`,
+  encrypted or signed workbooks, an occupied cell or formula, unknown sheet). Report a refusal
+  to the user and do not save the workbook by any other route (Excel COM, openpyxl).
 
 Use the requested tag names and units, verifying them against available
 project evidence or identifying them as unverified. Preserve unrelated bytes,
