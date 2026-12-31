@@ -213,6 +213,47 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         (Get-Sheet $script:book).Contains('<dimension ref="A1:D5"/>') | Should Be $true
     }
 
+    It "treats paired mergeCell and dimension elements like self-closing ones" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><dimension ref="A1:B3"></dimension><sheetData><row r="2"/></sheetData><mergeCells count="1"><mergeCell ref="A2:B3"></mergeCell></mergeCells></worksheet>')
+        $h = (Get-FileHash $script:book).Hash
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 2
+        (Get-FileHash $script:book).Hash | Should Be $h
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "D5", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+        (Get-Sheet $script:book).Contains('<dimension ref="A1:D5"></dimension>') | Should Be $true
+    }
+
+    It "matches attributes structurally, not inside other attribute values, and refuses prefixed or duplicate forms" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData><row r="1"><c ext="a&gt;b r=''B1''" r="A1"/><c ext="x>y r=''B1''" r="B1"/></row></sheetData></worksheet>')
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B1", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+        (Get-Sheet $script:book).Contains('<c ext="a&gt;b r=''B1''" r="A1"/>') | Should Be $true
+        (Get-Sheet $script:book).Contains('<c ext="x>y r=''B1''" r="B1" t="inlineStr"><is><t>T</t></is></c>') | Should Be $true
+
+        foreach ($sheet in ('<sheetData><row r="1"><c r="A1" r="B1"/></row></sheetData>'),
+                           ('<x:mergeCells xmlns:x="u"><x:mergeCell ref="A1:B2"/></x:mergeCells><sheetData/>')) {
+            Set-SheetXml $script:book ('<worksheet ' + $ns + '>' + $sheet + '</worksheet>')
+            $h = (Get-FileHash $script:book).Hash
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B1", "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+            (Get-FileHash $script:book).Hash | Should Be $h
+        }
+    }
+
+    It "enforces Excel's address bounds (XFD1048576 is the last cell)" {
+        $h = (Get-FileHash $script:book).Hash
+        foreach ($c in "A1048577", "XFE1", "A0") {
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", $c, "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+        }
+        (Get-FileHash $script:book).Hash | Should Be $h
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "XFD1048576", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+    }
+
     It "preserves the ZIP archive comment" {
         & python -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'a');z.comment=b'keep me';z.close()" $script:book
         Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T") | Out-Null

@@ -17,40 +17,45 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
+
+MAX_COL, MAX_ROW = 16384, 1048576  # XFD, 1048576
+
+# A start tag whose attribute values are quoted strings (values cannot contain '<'),
+# so '>' or r='B1' inside another attribute's value is never mistaken for markup.
+ATTRS = r"(?:\s+[\w:.\-]+\s*=\s*(?:\"[^\"<]*\"|'[^'<]*'))*"
 
 
 class Refused(Exception):
     pass
 
 
-def col_index(ref):
-    letters = re.match(r"[A-Z]+", ref).group(0)
-    n = 0
-    for ch in letters:
-        n = n * 26 + ord(ch) - 64
-    return n
+def open_tag(name):
+    return r"<%s%s\s*/?>" % (name, ATTRS)
 
 
-def mask(xml):
-    """Blank comments, processing instructions and CDATA (same length) so only real elements are matched."""
-    return re.sub(r"<!--.*?-->|<\?.*?\?>|<!\[CDATA\[.*?\]\]>", lambda m: "\x01" * len(m.group(0)), xml, flags=re.S)
-
-
-def children(masked, pattern, what):
-    found = list(re.finditer(pattern, masked, re.S))
-    if re.sub(pattern, "", masked, flags=re.S).strip("\x01 \t\r\n"):
-        raise Refused(f"{what} not in a recognised form")
+def attrs(tag):
+    found = {}
+    for m in re.finditer(r"\s([\w:.\-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.sub(r"^<[\w:.\-]+", "", tag)):
+        if m.group(1) in found:
+            raise Refused(f"duplicate attribute '{m.group(1)}'")
+        found[m.group(1)] = m.group(2) if m.group(2) is not None else m.group(3)
     return found
 
 
 def attr(tag, name):
-    m = re.search(r"(?<![\w:])%s\s*=\s*(?:\"([^\"]*)\"|'([^']*)')" % re.escape(name), tag)
-    return None if m is None else (m.group(1) if m.group(1) is not None else m.group(2))
+    return attrs(tag).get(name)
+
+
+def col_index(ref):
+    n = 0
+    for ch in re.match(r"[A-Z]+", ref).group(0):
+        n = n * 26 + ord(ch) - 64
+    return n
 
 
 def parse_ref(ref):
-    m = re.fullmatch(r"([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?", ref or "")
+    m = re.fullmatch(r"([A-Z]+)([1-9]\d*)(?::([A-Z]+)([1-9]\d*))?", ref or "")
     if not m:
         raise Refused(f"cannot parse range '{ref}'")
     return (col_index(m.group(1)), int(m.group(2)),
@@ -65,23 +70,45 @@ def col_name(n):
     return s
 
 
+def mask(xml):
+    """Blank comments, processing instructions and CDATA (same length) so only real elements are matched."""
+    return re.sub(r"<!--.*?-->|<\?.*?\?>|<!\[CDATA\[.*?\]\]>", lambda m: "\x01" * len(m.group(0)), xml, flags=re.S)
+
+
+def children(masked, pattern, what):
+    found = list(re.finditer(pattern, masked, re.S))
+    if re.sub(pattern, "", masked, flags=re.S).strip("\x01 \t\r\n"):
+        raise Refused(f"{what} not in a recognised form")
+    return found
+
+
 def sheet_part(z, sheet):
     wb = mask(z.read("xl/workbook.xml").decode("utf-8"))
     rels = mask(z.read("xl/_rels/workbook.xml.rels").decode("utf-8"))
     match = None
-    for m in re.finditer(r"<sheet\b[^>]*?/>", wb):
-        name, rid = attr(m.group(0), "name"), attr(m.group(0), "r:id")
-        if name is not None and rid is not None and name == escape(sheet, {'"': "&quot;"}):
-            match = rid
+    for m in re.finditer(open_tag("sheet"), wb):
+        a = attrs(m.group(0))
+        name = unescape(a.get("name", ""), {"&quot;": '"', "&apos;": "'"})
+        if "r:id" in a and name == sheet:
+            match = a["r:id"]
     if match is None:
         raise Refused(f"sheet '{sheet}' not found")
-    for m in re.finditer(r"<Relationship\b[^>]*?/>", rels):
-        if attr(m.group(0), "Id") == match:
-            target = attr(m.group(0), "Target") or ""
+    for m in re.finditer(open_tag("Relationship"), rels):
+        a = attrs(m.group(0))
+        if a.get("Id") == match:
+            target = a.get("Target", "")
             part = target[1:] if target.startswith("/") else posixpath.normpath("xl/" + target)
             if part in z.namelist():
                 return part
     raise Refused(f"worksheet part for '{sheet}' not found")
+
+
+def start_tags(masked, name):
+    """Every start tag of element `name`; refuse if any occurrence is not in the recognised form."""
+    tags = list(re.finditer(open_tag(name), masked))
+    if len(tags) != len(re.findall(r"<%s(?![\w:.\-])" % name, masked)):
+        raise Refused(f"<{name}> not in a recognised form")
+    return tags
 
 
 def edit_sheet(xml, cell, value):
@@ -96,25 +123,28 @@ def edit_sheet(xml, cell, value):
         return '<c r="%s"%s' % (cell, inline)
 
     m = mask(xml)
-    sds = list(re.finditer(r"<sheetData\s*/>|<sheetData>.*?</sheetData>", m, re.S))
-    if len(sds) != 1 or len(re.findall(r"<sheetData\b", m)) != 1:
+    if re.search(r"<[\w.\-]+:(?:sheetData|row|c|mergeCell|dimension)(?![\w:.\-])", m):
+        raise Refused("namespace-prefixed worksheet elements are not supported")
+    sds = list(re.finditer(r"<sheetData\s*/>|<sheetData\s*>.*?</sheetData>", m, re.S))
+    if len(sds) != 1 or len(re.findall(r"<sheetData(?![\w:.\-])", m)) != 1:
         raise Refused("worksheet data not in a recognised form")
     sd = sds[0]
-    for mc in re.finditer(r"<mergeCell\b[^>]*?/>", m):
+    for mc in start_tags(m, "mergeCell"):
         c1, r1, c2, r2 = parse_ref(attr(mc.group(0), "ref"))
         if c1 <= col <= c2 and r1 <= row_no <= r2 and (col, row_no) != (c1, r1):
             raise Refused(f"cell {cell} is inside a merged range but is not its top-left cell")
-    dims = list(re.finditer(r"<dimension\b[^>]*?/>", m))
+    dims = start_tags(m, "dimension")
     if len(dims) > 1 or (dims and dims[0].end() > sd.start()):
         raise Refused("worksheet dimension not in a recognised form")
-    start = sd.start() + len("<sheetData>") if not sd.group(0).endswith("/>") else sd.end()
-    end = sd.end() - len("</sheetData>") if not sd.group(0).endswith("/>") else sd.end()
+    self_closed = re.fullmatch(r"<sheetData\s*/>", sd.group(0)) is not None
+    start = sd.end() if self_closed else m.index(">", sd.start()) + 1
+    end = sd.end() if self_closed else sd.end() - len("</sheetData>")
     body, mbody = xml[start:end], m[start:end]
-    rows = children(mbody, r"<row\b[^>]*?(?:/>|>.*?</row>)", "worksheet rows")
+    rows = children(mbody, r"<row%s\s*/>|<row%s\s*>.*?</row>" % (ATTRS, ATTRS), "worksheet rows")
 
     new_body = body + '<row r="%d">%s</row>' % (row_no, new_cell())
     for rm in rows:
-        r = attr(mbody[rm.start():rm.end()].split(">")[0], "r")
+        r = attr(re.match(open_tag("row"), mbody[rm.start():]).group(0), "r")
         if not r or not r.isdigit():
             raise Refused("row without a row number")
         n = int(r)
@@ -131,31 +161,33 @@ def edit_sheet(xml, cell, value):
         if not (c1 <= col <= c2 and r1 <= row_no <= r2):
             c1, r1, c2, r2 = min(c1, col), min(r1, row_no), max(c2, col), max(r2, row_no)
             ref = f"{col_name(c1)}{r1}:{col_name(c2)}{r2}"
-            tag = re.sub(r"((?<![\w:])ref\s*=\s*)([\"'])[^\"']*\2", lambda t: t.group(1) + t.group(2) + ref + t.group(2),
+            tag = re.sub(r"((?<![\w:])ref\s*=\s*)([\"'])[^\"'<]*\2", lambda t: t.group(1) + t.group(2) + ref + t.group(2),
                          xml[dims[0].start():dims[0].end()])
             out = out[: dims[0].start()] + tag + out[dims[0].end():]
     return out
 
 
 def edit_row(row, mrow, cell, new_cell, inline):
-    if mrow.endswith("/>"):
-        return row[:-2] + ">" + new_cell() + "</row>"
-    head_end = mrow.index(">") + 1
+    opening = re.match(open_tag("row"), mrow)
+    if opening.group(0).endswith("/>"):
+        return row[: opening.end() - 2].rstrip() + ">" + new_cell() + "</row>"
+    head_end = opening.end()
     inner_end = len(row) - len("</row>")
     minner = mrow[head_end:inner_end]
-    for cm in children(minner, r"<c\b[^>]*?(?:/>|>.*?</c>)", "row cells"):
+    for cm in children(minner, r"<c%s\s*/>|<c%s\s*>.*?</c>" % (ATTRS, ATTRS), "row cells"):
         s, e = head_end + cm.start(), head_end + cm.end()
-        opening = mrow[s:e].split(">")[0]
-        ref = attr(opening, "r")
-        if ref is None or not re.fullmatch(r"[A-Z]+\d+", ref):
+        copen = re.match(open_tag("c"), mrow[s:e]).group(0)
+        ref = attr(copen, "r")
+        if ref is None or not re.fullmatch(r"[A-Z]+[1-9]\d*", ref):
             raise Refused("cell without a recognised reference")
         if ref == cell:
-            if not mrow[s:e].endswith("/>") or attr(opening, "t") is not None:
+            if not copen.endswith("/>") or mrow[s:e] != copen or attr(copen, "t") is not None:
                 raise Refused(f"cell {cell} is not empty")
             return row[:s] + row[s:e - 2].rstrip() + inline + row[e:]
         if col_index(ref) > col_index(cell):
             return row[:s] + new_cell() + row[s:]
     return row[:inner_end] + new_cell() + row[inner_end:]
+
 
 def in_git(path):
     try:
@@ -180,8 +212,9 @@ def run(args):
     path = os.path.abspath(args.workbook)
     if not os.path.isfile(path):
         raise Refused("workbook not found")
-    if not re.fullmatch(r"[A-Z]+[1-9]\d*", args.cell):
-        raise Refused("cell must look like B7")
+    if not re.fullmatch(r"[A-Z]+[1-9]\d*", args.cell) or col_index(args.cell) > MAX_COL \
+            or int(re.search(r"\d+", args.cell).group(0)) > MAX_ROW:
+        raise Refused("cell must be a valid address between A1 and XFD1048576")
     if not zipfile.is_zipfile(path) or path.lower().endswith(".xlsb"):
         raise Refused("not an Open XML workbook (binary or encrypted formats cannot be edited without loss)")
     with zipfile.ZipFile(path) as z:
