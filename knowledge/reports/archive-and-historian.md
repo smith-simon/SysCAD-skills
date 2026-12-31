@@ -40,7 +40,7 @@ misspelled tag raised error count 1, so the counter does detect a bad
 `.sac` field. That is a project load, not a reload from Project Settings, which
 was not tested. After the `.sac` was edited externally while the project was
 open, switching to another project without saving retained the edit
-byte-for-byte. Whether a project save overwrites the `.sac` was not tested (a
+byte-for-byte. Whether SysCAD overwrites the `.sac` on a project save was not tested (a
 save needs separate approval); warn rather than call the edit safe. Have the user
 check the messages after loading.
 
