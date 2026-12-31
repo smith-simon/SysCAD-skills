@@ -422,9 +422,20 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         warnings = [] if build == TESTED_BUILD else [
             f"build {version} is untested; tested on {TESTED_BUILD[0]}.{TESTED_BUILD[1]}"]
 
-        values = _read_tags(boundary, inst, run_dir, tags, timeout, state_dir, copilot_session)
+        identity_tags = ["PlantModel.System.PrjFile", "PlantModel.System.Version"]
+        # The values report carries its own project and build, so values are only returned when the
+        # report that produced them came from the authorized project (it may have been switched
+        # since the identity read above).
+        report_tags_ = identity_tags + [t for t in tags if t not in identity_tags]
+        values = _read_tags(boundary, inst, run_dir, report_tags_, timeout, state_dir, copilot_session)
         if values is None:
             return result("timeout", reason="tag report not complete; not resubmitted; instance blocked")
+        if (_norm_project(values[identity_tags[0]].strip()) != _norm_project(authorization.get("project", ""))
+                or _build(values[identity_tags[1]].strip()) is None
+                or _build(values[identity_tags[1]].strip()) < MIN_BUILD):
+            return result("needs-authorization", loaded_project=values[identity_tags[0]],
+                          reason="the project or build in the values report differs from the authorized "
+                                 "one (the project may have been switched); values withheld")
     except Refused as e:
         return result("refused", reason=str(e))
     except Blocked as e:

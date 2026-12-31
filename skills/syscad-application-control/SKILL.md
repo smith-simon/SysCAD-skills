@@ -64,9 +64,22 @@ it says nothing about convergence). Read its JSON:
   instance is now blocked. Report it as uncertain, do not resubmit or kill SysCAD.
 - `refused` includes: the authorized SysCAD process (pid and start time) is no
   longer the only running instance when re-checked immediately before each
-  dispatch, or duplicate tag names were requested. A restart in the instant
-  between that check and the sender cannot be excluded; the check after the
-  script reports it as `uncertain`.
+  dispatch, or duplicate tag names were requested.
+- `needs-authorization` also covers a project or build switched inside the same
+  SysCAD process: the values report carries `PrjFile` and `Version` read by the
+  same script as the values, and they are returned only if that project is the
+  authorized one.
+- **Open blocker (cannot be prevented, only detected):** `--sendrequired` has no
+  documented way to bind a script to one process id or project. SysCAD could
+  restart between the pre-dispatch check and the sender, so a script can reach an
+  unauthorized instance. The helper's only defence is detection: it checks the
+  process again after the script and, if it changed, returns `uncertain`,
+  withholds every value and keeps the block. That is **not** prevention. The
+  helper's scripts are read-only (`ReportTags`, `ReportConditions`). Safest
+  fail-closed option if that residual risk is not acceptable: do not dispatch live
+  scripts at all (the helper stays unused) until a verified binding exists; a
+  candidate is `--title` with a title verified to be unique to the authorized
+  instance, which needs a live test (see [live control](../../knowledge/automation/live-control.md)).
 - `warnings`: pass on an untested-build warning. Below 139.37057 is refused.
 - A tag with status `failed` is blank or whitespace-only, `NaN`/infinite, or
   returned error-like text

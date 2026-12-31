@@ -435,10 +435,12 @@ class Rewriting(FakeBoundary):
             template, output = [p.strip().strip('"') for p in first[first.index("(") + 1:-1].split(",")][1:]
             with open(template, newline="") as f:
                 tags = [r[0] for r in csv.reader(f)][1:]
+            identity = [["PlantModel.System.PrjFile", self.project], ["PlantModel.System.Version", self.version]]
+            tags = [t for t in tags if t not in dict(identity)]
             with open(output, "w", newline="") as f:
                 w = csv.writer(f)
                 w.writerow(self.header)
-                w.writerows(self.rows(tags))
+                w.writerows(identity + self.rows(tags))
 
 
 class ReportContentTests(unittest.TestCase):
@@ -502,6 +504,24 @@ class ProcessIdentityTests(unittest.TestCase):
         return lc.report_tags(boundary, ["A (t/h)"], run_dir=tempfile.mkdtemp(dir=self.tmp.name),
                               workspace_project=PROJECT, authorization=GOOD_AUTH, copilot_session="cs1",
                               timeout=1, state_dir=self.state)
+
+    def test_project_switched_in_the_same_process_is_never_reported_as_authorized(self):
+        class Switching(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:  # after the identity read, the user opens another project
+                    self.project = r"C:\Other\Plant.spf\Project.spj"
+                super().dispatch(exe, script_path)
+        r = self.call(Switching(values={"A (t/h)": "1"}))
+        self.assertIn(r["status"], ("project-mismatch", "needs-authorization"))
+        self.assertNotIn("tags", r)
+
+    def test_tag_report_itself_carries_the_project_it_was_read_from(self):
+        b = FakeBoundary(values={"A (t/h)": "1"})
+        self.assertEqual(self.call(b)["status"], "ok")
+        with open(b.dispatched[1].splitlines()[0].split('"')[1], newline="") as f:
+            asked = [r[0] for r in csv.reader(f)][1:]
+        self.assertIn("PlantModel.System.PrjFile", asked)
+        self.assertIn("A (t/h)", asked)
 
     def test_restart_between_identity_and_tag_reads_never_reaches_the_new_instance(self):
         class Restarting(FakeBoundary):
