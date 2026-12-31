@@ -7,15 +7,18 @@ The Issue #35 live-control spike results are recorded in
 [issue-35-live-spike.md](issue-35-live-spike.md). The read-only live test used
 a dedicated Planning Example copy with `HeatCalculations=Off`; no solve or
 project save was performed.
+The PGM include load checks for issue #34 are recorded in
+[issue-34-pgm-live-validation.md](issue-34-pgm-live-validation.md).
 
 ## Selected projects
 
 | Project | Relative installed path | Mode | Coverage |
 |---|---|---|---|
 | Cooling Tower Example | `Examples\03 UnitModels\Cooling Tower Example.spf` | ProBal | `03 UnitModels\CfgFiles\General Example.cfg`, unit inspection, PGM and live solve work |
+| Water Treatment (Demand) Example | `Examples\02 Features\Water Treatment (Demand) Example.spf` | ProBal | PGM include load checked on a fresh copy without Energy Balance |
 | Dynamic Plant Example | `ExamplesDynamic\Dynamic Plant Example.spf` | Dynamic | `ExamplesDynamic\CfgFiles\Dynamic Example.cfg`, bounded Dynamic runs and PGM work |
 | Foundry Example | `ExamplesDynamic\Foundry Example.spf` | Dynamic | `ExamplesDynamic\CfgFiles\Dynamic Foundry Example.cfg`, `.sac` archive configuration |
-| Planning Example | `ExamplesDynamic\Planning Example.spf` | Dynamic | Read-only live-control test where Energy Balance is unavailable; `HeatCalculations=Off` |
+| Planning Example | `ExamplesDynamic\Planning Example.spf` | Dynamic | Live-control and PGM include load checks without Energy Balance; project `HeatCalculations=Off` |
 
 The `SysCAD.93.db3` species database is copied in the same Cfg directory as required.
 
@@ -36,6 +39,9 @@ The script does not commit vendor content. It copies:
 - the three project folders;
 - their sibling Cfg folders, including `SysCAD.93.db3`;
 - project databases and vendor reports that belong to the packaged examples.
+
+The helper does not copy Water Treatment or Planning; issue #34 used separate
+fresh copies of each project and its sibling Cfg folder.
 
 Working copies may be edited or opened in SysCAD. `-Reset` removes the resolved
 destination root and recopies all selected projects and dependencies from
@@ -59,7 +65,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   | Inspect ProBal units and flows | Cooling Tower Example | Planned; not live-verified |
   | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Copied Cooling Tower: ProBal, last-saved 139.37009, `$Prj\..\CfgFiles\General Example.cfg`; copied Dynamic Plant: Dynamic, last-saved 139.30115. Configured paths exist; not live-verified |
   | Read reactions, equations and extents | Cooling Tower and Dynamic Plant reaction files | File presence only; live verification remains |
-  | PGM and Model Procedure editing | Dynamic Plant PGM and Foundry Model Procedure/PGM files | File presence only; live compilation remains |
+  | PGM and Model Procedure editing | Water Treatment and Planning PGM; Foundry Model Procedure | Generated PGM include compiled in both modes; standalone PGM, execution and Model Procedure compilation remain unverified |
   | Bounded Dynamic runs | Dynamic Plant Example | Planned; not live-verified |
   | Dynamic archive configuration | Foundry Example | `.sac` and Cfg copied; live reload remains |
   | Tag lists, trends and Excel reports | Dynamic Plant and Foundry examples | File presence only; live behavior remains |
