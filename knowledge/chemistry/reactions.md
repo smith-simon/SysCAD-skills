@@ -105,7 +105,8 @@ and the same 2 warnings. A misspelled species in that file gave
 The applied extent was not read back, so this shows the edited file parses and
 loads, not that 0.5 is in effect. Editing the file externally while the project
 was open, then switching without saving, retained the edit byte-for-byte.
-Whether SysCAD overwrites an externally edited `.rct` on a project save was not tested.
+After one project save with the `.rct` edited externally while open (extent 0.25), the `.rct` was retained byte-for-byte, not overwritten, with error count 0.
+The warning count rose from 2 to 4 after that save; the cause was not investigated.
 Do not claim the edit is safe; warn if the project may be open, and have
 the user reload or reopen to apply it.
 

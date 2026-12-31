@@ -35,7 +35,7 @@ Describe "reaction and archive configuration editing guidance" {
         $script:reactions | Should Match '(?is)139\.37100.+Demand Example.+HeatCalculations=Off.+error count 0'
         $script:reactions | Should Match '(?is)misspelled species.+Reaction Load failed'
         $script:reactions | Should Match '(?is)switching.+without saving.+retained'
-        $script:reactions | Should Match '(?is)\.rct.+overwrit.+save.+not tested'
+        $script:reactions | Should Match '(?is)one project save.+\.rct.+retained'
         $script:reactions | Should Match '(?is)not read back'
     }
 }
