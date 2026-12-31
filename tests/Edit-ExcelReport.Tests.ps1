@@ -280,6 +280,30 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         (Get-FileHash $script:book).Hash | Should Be $h
     }
 
+    It "resolves sheets structurally by namespace and context and refuses undefined entities in workbook or relationship XML" {
+        $r = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+        $m = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+        Set-Part $script:book "xl/workbook.xml" ('<x:workbook xmlns:x="' + $m + '" ' + $r + '><x:sheets><x:sheet name="Report" sheetId="1" r:id="rId7"/><x:sheet name="Other" sheetId="2" r:id="rId8"/></x:sheets><x:extLst><x:ext uri="u"><sheets xmlns="' + $m + '"><sheet name="Report" r:id="rId8"/></sheets></x:ext></x:extLst></x:workbook>')
+        $before = Get-Parts $script:book
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+        $after = Get-Parts $script:book
+        $after.'xl/worksheets/sheet2.xml' | Should Be $before.'xl/worksheets/sheet2.xml'
+        $after.'xl/worksheets/sheet1.xml' | Should Not Be $before.'xl/worksheets/sheet1.xml'
+
+        $bad = @(
+            @('xl/workbook.xml', ('<workbook xmlns="' + $m + '" ' + $r + '><sheets><sheet name="Report&undef;" r:id="rId7"/><sheet name="Report" r:id="rId7"/></sheets></workbook>')),
+            @('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="&undef;" Target="worksheets/sheet1.xml"/></Relationships>')
+        )
+        foreach ($b in $bad) {
+            Set-Part $script:book $b[0] $b[1]
+            $h = (Get-FileHash $script:book).Hash
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A3", "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+            (Get-FileHash $script:book).Hash | Should Be $h
+        }
+    }
+
     It "rewrites only the dimension ref attribute, not other attribute values that mention ref" {
         $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
         Set-SheetXml $script:book ('<worksheet ' + $ns + '><dimension xmlns:x14=''u'' x14:note="ref=''A1''" ref = ''A1:B3''/><sheetData/></worksheet>')

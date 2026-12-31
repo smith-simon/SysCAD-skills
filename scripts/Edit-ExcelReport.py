@@ -113,31 +113,39 @@ def children(masked, pattern, what):
     return found
 
 
+def parse_part(data, what):
+    if re.search(rb"<!DOCTYPE", data, re.I):
+        raise Refused(f"{what} declares a DTD")
+    try:
+        return ET.fromstring(data)
+    except (ET.ParseError, ValueError) as e:
+        raise Refused(f"{what} is not well-formed XML: {e}")
+
+
 def sheet_part(z, sheet):
-    wb = mask(z.read("xl/workbook.xml").decode("utf-8"))
-    rels = mask(z.read("xl/_rels/workbook.xml.rels").decode("utf-8"))
-    lists = re.findall(r"<sheets\s*>.*?</sheets>", wb, re.S)
-    if len(lists) != 1 or len(re.findall(r"<sheets(?![\w:.\-])", wb)) != 1:
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    rel = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+    rid = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    wb = parse_part(z.read("xl/workbook.xml"), "workbook.xml")
+    rels = parse_part(z.read("xl/_rels/workbook.xml.rels"), "workbook relationships")
+    if wb.tag != ns + "workbook" or rels.tag != rel + "Relationships":
+        raise Refused("workbook or relationships root element not recognised")
+    lists = [e for e in wb if e.tag == ns + "sheets"]
+    if len(lists) != 1:
         raise Refused("workbook sheet list not in a recognised form")
-    ids = []
-    for m in re.finditer(open_tag("sheet"), lists[0]):
-        a = attrs(m.group(0))
-        if a.get("name", "") == sheet:
-            ids.append(a.get("r:id"))
+    ids = [e.get(rid) for e in lists[0] if e.tag == ns + "sheet" and e.get("name") == sheet]
     if len(ids) > 1:
         raise Refused(f"sheet name '{sheet}' is ambiguous")
     if not ids or ids[0] is None:
         raise Refused(f"sheet '{sheet}' not found")
     parts = []
-    for m in re.finditer(open_tag("Relationship"), rels):
-        a = attrs(m.group(0))
-        if a.get("Id") == ids[0]:
-            target = a.get("Target", "")
+    for e in rels:
+        if e.tag == rel + "Relationship" and e.get("Id") == ids[0]:
+            target = e.get("Target", "")
             parts.append(target[1:] if target.startswith("/") else posixpath.normpath("xl/" + target))
     if len(parts) != 1 or parts[0] not in z.namelist():
         raise Refused(f"worksheet part for '{sheet}' not found or ambiguous")
     return parts[0]
-
 
 def start_tags(masked, name):
     """Every start tag of element `name`; refuse if any occurrence is not in the recognised form."""
