@@ -45,7 +45,9 @@ class DispatchTimeout(Exception):
 
 
 class DispatchError(Exception):
-    pass
+    def __init__(self, message="", code=None):
+        super().__init__(message)
+        self.code = code
 
 
 class Uncertain(Exception):
@@ -155,7 +157,7 @@ class SysCADBoundary:
             # The sender is left alone: whether SysCAD received or is running the script is unknown.
             raise DispatchTimeout(f"sender did not return within {self.dispatch_timeout} s")
         if code != 0:
-            raise DispatchError(f"sender exited with code {code}")
+            raise DispatchError(f"sender exited with code {code}", code=code)
 
     def wait_for_report(self, path, timeout):
         return wait_for_closed_file(path, timeout)
@@ -365,16 +367,19 @@ def _acquire(path, info):
         json.dump({"state": "running", **info}, f)
 
 
-def _read_tags(boundary, instance, run_dir, tags, timeout, state_dir, copilot_session):
+def _read_tags(boundary, instance, run_dir, tags, timeout, state_dir, copilot_session, exit_codes=None,
+               expected_project=None):
     """Dispatch one script and wait for its final marker. None means the marker never appeared.
 
     The instance stays locked unless the script is refused before dispatch or completes cleanly;
     a timeout, failure or interruption leaves it blocked until a person verifies SysCAD is idle.
+    A sender that exited non-zero is recorded in `exit_codes`; the marker and report still decide.
     """
     lock = _lock_path(state_dir, instance)
     owner = _Owner(lock)  # taken before the lock file exists, so clear_block cannot slip in between
     try:
-        return _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session)
+        return _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session,
+                                exit_codes, expected_project)
     finally:
         owner.release()
 
@@ -389,7 +394,8 @@ def _same_instance(boundary, instance):
             and found[0]["started"] == instance["started"])
 
 
-def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session):
+def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session, exit_codes=None,
+                     expected_project=None):
     _acquire(lock, {"copilot_session": copilot_session, "helper_pid": os.getpid(), "tags": tags[:5],
                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
@@ -408,7 +414,11 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
                            "reason": f"{reason}; {CHANGED}" if changed else reason})
         return changed
 
+    sender_exit = None
+
     def uncertain(reason):
+        if sender_exit:
+            reason = f"{reason}; {sender_exit}"
         raise Uncertain(f"{reason}; {CHANGED}" if unresolved(reason) else reason)
 
     try:
@@ -423,11 +433,20 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
     except Refused:
         os.remove(lock)  # nothing was dispatched
         raise
-    except (DispatchTimeout, DispatchError) as e:
+    except DispatchTimeout as e:
         uncertain(f"{e}; the script may or may not be running in SysCAD")
+    except DispatchError as e:
+        # The sender exited (it did not time out). Its exit code does not establish completion
+        # either way, so keep going: the unique marker and the validated report decide.
+        sender_exit = f"sender exited with code {e.code}" if e.code is not None else str(e)
+        if exit_codes is not None:
+            exit_codes.append(e.code)
+    suffix = f"; {sender_exit}" if sender_exit else ""
     if not boundary.wait_for_report(marker, timeout):
-        if unresolved("final marker never appeared; the script may still be running"):
-            raise Uncertain(f"final marker never appeared; {CHANGED}")
+        if unresolved(f"final marker never appeared{suffix}; the script may still be running"):
+            raise Uncertain(f"final marker never appeared{suffix}; {CHANGED}")
+        if sender_exit:
+            raise Uncertain(f"final marker never appeared; {sender_exit}")
         return None
     # The marker shows the last command ran; the tag report must also be closed before it is read.
     if not boundary.wait_for_report(output, timeout):
@@ -438,6 +457,9 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
         uncertain(str(e))
     if not _same_instance(boundary, instance):
         uncertain("the authorized SysCAD process changed while the script ran; the report cannot be trusted")
+    if expected_project is not None and (
+            _norm_project(values.get("PlantModel.System.PrjFile", "")) != _norm_project(expected_project)):
+        uncertain("the loaded project changed during this dispatch; values withheld")
     os.remove(lock)
     return values
 
@@ -493,8 +515,15 @@ def clear_block(boundary, authorization, copilot_session, state_dir, verified_id
 
 def report_tags(boundary, tags, run_dir, workspace_project, authorization, copilot_session,
                 state_dir, timeout=120):
+    exit_codes = []  # every non-zero sender exit seen across both scripts
+
     def result(status, **kw):
-        return {"status": status, **kw}
+        out = {"status": status, **kw}
+        if exit_codes:
+            out["sender_exit_codes"] = list(exit_codes)
+            if status != "ok" and out.get("reason"):
+                out["reason"] += f"; sender exited non-zero earlier (exit code {', '.join(map(str, exit_codes))})"
+        return out
 
     try:
         if len(set(tags)) != len(tags):
@@ -505,7 +534,7 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
 
         identity = _read_tags(boundary, inst, run_dir,
                               ["PlantModel.System.PrjFile", "PlantModel.System.Version"], timeout,
-                              state_dir, copilot_session)
+                              state_dir, copilot_session, exit_codes)
         if identity is None:
             return result("timeout", reason="identity report not complete; not resubmitted")
         loaded = identity.get("PlantModel.System.PrjFile", "").strip()
@@ -528,7 +557,8 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         # report that produced them came from the authorized project (it may have been switched
         # since the identity read above).
         report_tags_ = identity_tags + [t for t in tags if t not in identity_tags]
-        values = _read_tags(boundary, inst, run_dir, report_tags_, timeout, state_dir, copilot_session)
+        values = _read_tags(boundary, inst, run_dir, report_tags_, timeout, state_dir, copilot_session,
+                            exit_codes, expected_project=authorization.get("project", ""))
         if values is None:
             return result("timeout", reason="tag report not complete; not resubmitted; instance blocked")
         values_build = values[identity_tags[1]].strip()
@@ -565,6 +595,10 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
             out[t] = {"status": "failed", "value": None, "error": v}
         else:
             out[t] = {"status": "ok", "value": v}
+    if exit_codes:
+        warnings = warnings + [f"sender exited non-zero (exit code {', '.join(map(str, exit_codes))}); "
+                               "the unique marker and report were validated instead, but the exit is "
+                               "unexplained"]
     return result("ok", build=version, loaded_project=loaded, warnings=warnings, tags=out)
 
 
