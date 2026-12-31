@@ -69,17 +69,19 @@ it says nothing about convergence). Read its JSON:
   SysCAD process: the values report carries `PrjFile` and `Version` read by the
   same script as the values, and they are returned only if that project is the
   authorized one.
-- **Open blocker (cannot be prevented, only detected):** `--sendrequired` has no
-  documented way to bind a script to one process id or project. SysCAD could
-  restart between the pre-dispatch check and the sender, so a script can reach an
-  unauthorized instance. The helper's only defence is detection: it checks the
-  process again after the script and, if it changed, returns `uncertain`,
-  withholds every value and keeps the block. That is **not** prevention. The
-  helper's scripts are read-only (`ReportTags`, `ReportConditions`). Safest
-  fail-closed option if that residual risk is not acceptable: do not dispatch live
-  scripts at all (the helper stays unused) until a verified binding exists; a
-  candidate is `--title` with a title verified to be unique to the authorized
-  instance, which needs a live test (see [live control](../../knowledge/automation/live-control.md)).
+- **Accepted residual risk (user decision, read-only reports only):**
+  `--sendrequired` has no documented way to bind a script to one process id or
+  project, so SysCAD could restart between the pre-dispatch check and the
+  sender and the script reach an unauthorized instance. The user accepted this
+  **only for read-only `ReportTags`/`ReportConditions` reports** (spec #1,
+  Application control). It does **not** cover tag writes, solves, saves or any
+  other state-changing command; the helper's dispatch path refuses those. The
+  defence is detection: process checks before and after, values bound to the
+  project and build in the same report, and on a detected change
+  `uncertain`, every value withheld and the block retained. Always tell the
+  user that a local report file may have been produced by another instance.
+  This is detection, not prevention. A verified binding (for example `--title`
+  with a title proven unique to the instance) would need a live test.
 - `warnings`: pass on an untested-build warning. Below 139.37057 is refused.
 - A tag with status `failed` is blank or whitespace-only, `NaN`/infinite, or
   returned error-like text

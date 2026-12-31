@@ -552,9 +552,19 @@ class ProcessIdentityTests(unittest.TestCase):
                 return [ProcessIdentityTests.NEW] if self.dispatched else [INSTANCE]
         r = self.call(RestartsDuringScript())
         self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("another instance", r["reason"])  # disclosed: a report may exist from a different instance
         later = FakeBoundary()
         self.assertEqual(self.call(later)["status"], "blocked")
         self.assertEqual(later.dispatched, [])
+
+    def test_accepted_race_applies_only_to_read_only_report_commands(self):
+        for line in ('SetTag(Feed.Qm (t/h), 5)', 'Solve()', 'SaveProject()', 'SolveUntilTime(10)'):
+            b = FakeBoundary()
+            with self.assertRaises(lc.Refused, msg=line):
+                lc.dispatch_read_only_script(b, INSTANCE, tempfile.gettempdir(), [line])
+            self.assertEqual(b.dispatched, [])
+
 
 
 class RelativeRunDirTests(unittest.TestCase):

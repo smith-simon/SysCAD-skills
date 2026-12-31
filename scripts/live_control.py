@@ -170,6 +170,22 @@ def dispatch_script(boundary, instance, run_dir, lines):
     boundary.dispatch(instance["exe"], path)
 
 
+READ_ONLY = {"reporttags", "reportconditions"}
+
+
+def dispatch_read_only_script(boundary, instance, run_dir, lines):
+    """The only dispatch path used by report_tags. The user accepted the SysCAD-restart race
+    (a script reaching an unauthorized instance) for read-only reports only; every other command,
+    including SetTag(s), Solve and SaveProject, is refused here and never takes this path."""
+    for line in lines:
+        check_command(line)
+        m = re.match(r"\s*([A-Za-z_]\w*)\(", line)
+        if m and m.group(1).lower() not in READ_ONLY:
+            raise Refused(f"{m.group(1)} is not a read-only report command; the accepted restart "
+                          "race does not cover it")
+    dispatch_script(boundary, instance, run_dir, lines)
+
+
 def _report_script(run_dir, tags):
     """Write a TagList template; return the script lines (ReportTags, then a Conditions marker),
     the tag report path and the marker path."""
@@ -314,7 +330,7 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
         if not _same_instance(boundary, instance):
             raise Refused("the authorized SysCAD process is no longer the only running instance; "
                           "nothing dispatched")
-        dispatch_script(boundary, instance, run_dir, lines)
+        dispatch_read_only_script(boundary, instance, run_dir, lines)
     except Refused:
         os.remove(lock)  # nothing was dispatched
         raise
@@ -334,7 +350,8 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
         unresolved(str(e))
         raise
     if not _same_instance(boundary, instance):
-        reason = "the authorized SysCAD process changed while the script ran; the report cannot be trusted"
+        reason = ("the authorized SysCAD process changed while the script ran; the report cannot be trusted. "
+                  "A local report file may have been produced by another instance, so do not use it")
         unresolved(reason)
         raise Uncertain(reason)
     os.remove(lock)
