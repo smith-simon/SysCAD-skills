@@ -21,6 +21,24 @@ from Project Settings. Tables can write SQLite, CSV or text; periods, offsets
 and trigger conditions govern recording. It is not a generic ProBal
 after-every-solve `.arc` mechanism.
 
+### Editing a Dynamic `.sac`
+
+The packaged Foundry Example `Archive.sac` is `;` commented INI text with
+`[Options]`, `[Columns]`, `[MessageLog]`, `[EventLog]` and numbered `[Table1]`, `[Table2]` sections (`Name`, `On`, `Format`, `Path`, `Period` or `TriggerN`, and
+`Field1 = ...`, `Field2 = ...`). A field line is `FieldN = "Title", Tag (units), Current`, with the
+tag spelled as in the model and the unit in parentheses. To add a field, add one
+line at the next unused `FieldN` in the requested table, copying the form of an
+existing field line in that file, and leave other lines, comments, encoding and
+line endings (CRLF in that example) unchanged. Take the tag from project
+evidence, otherwise report it as unverified. Do not renumber or reorder other
+fields, and do not add a `.sac` to a ProBal project for this purpose.
+
+SysCAD reload of an externally edited `.sac` is unverified on build
+139.37100 (it needs a live slot and the Foundry copy). Whether the `.sac` is
+overwritten on save or close was not tested; warn rather than call the edit safe.
+Have the user reload the configuration from Project Settings and check the
+messages.
+
 Verify enabled tables, output paths, period/trigger, units, significant digits,
 first-point policy and clearing/retention settings. A table with neither a
 period nor a trigger does not accumulate data. Message/Event logging options

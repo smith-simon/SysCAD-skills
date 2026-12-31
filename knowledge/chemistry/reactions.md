@@ -83,6 +83,22 @@ expressions can be embedded in the file.
   water return through recycles. Slow numerical settling does not prove a
   kinetic mechanism.
 
+### Editing An Extent
+
+A requested extent change changes only the `Extent` line of that reaction; the
+number after `=` is the only token that moves unless the user asks for another
+method or species. Match the reaction by its stoichiometry line, not by the
+`;RCn` comment (a label that SysCAD's editor writes and may not match position).
+Leave `;RCn` comment lines, blank lines, `HeatExchange:`, `End`, the trailing
+`;<LastSelected=n>` and `;<ReactionEditorVer=...>` lines, the encoding and the
+line endings (the packaged examples use CRLF) untouched, and diff against the
+original to confirm one changed line. Report the old and new value as written,
+including the extent method.
+
+On build 139.37100, whether SysCAD overwrites an externally edited `.rct` on
+project save or close was not tested; do not claim the edit is safe. Warn
+if the project may be open, and have the user reload or reopen to apply it.
+
 ### Safe Change And Validation
 
 1. Establish the active species database/CFG and actual linked `.rct` path.
