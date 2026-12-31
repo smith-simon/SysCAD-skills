@@ -183,7 +183,7 @@ Describe "syscad-clarify packaging" {
 
         $policy | Should Match "(?i)live authorization"
         $policy | Should Match "(?i)ask every time"
-        $policy | Should Match "(?i)never starts SysCAD"
+        $policy | Should Match "(?is)plugin does\s+not start SysCAD"
         $policy | Should Match "(?i)human.only"
         $policy | Should Match '(?i)\.cfg.+read.only'
         $policy | Should Match "(?i)screenshots"
