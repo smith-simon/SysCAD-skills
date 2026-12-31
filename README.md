@@ -4,7 +4,7 @@ Provide AI with the skills to understand your process model. Enable AI control o
 
 ## Install the plugin
 
-Add this repository as a plugin marketplace in Copilot CLI, the GitHub Copilot app, or VS Code, then install the `syscad` plugin and invoke `/syscad-inspect-project`, `/syscad-clarify`, or `/syscad-pgm`.
+Add this repository as a plugin marketplace in Copilot CLI, the GitHub Copilot app, or VS Code, then install the `syscad` plugin and invoke `/syscad-inspect-project`, `/syscad-clarify`, `/syscad-pgm`, or `/syscad-edit-project`.
 
 In VS Code, enable `chat.plugins.enabled` in your workspace or user settings. Organisation policy may block plugin installation or invocation.
 

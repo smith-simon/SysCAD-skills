@@ -2,15 +2,17 @@
 
 ## CSV Tag Exchange
 
-TagList is simplest for small explicit input/result contracts. An export
-template has a heading and one full tag per row:
+TagList is simplest for small explicit input/result contracts. A report
+template has a heading and one full tag per row (the packaged Gold example
+uses the one-column heading `Tag`):
 
 ```csv
-Tag,Value
-Feed.QmReqd (t/h),
+Tag
+Feed.QmReqd (t/h)
 ```
 
-An input file contains only verified writable inputs and their intended values:
+An input file contains only verified writable inputs and their intended values
+(the packaged Gold example uses `Tag,Value`):
 
 ```csv
 Tag,Value
@@ -18,9 +20,15 @@ Feed.QmReqd (t/h),50
 ```
 
 These are schematic names, not guaranteed tags in another project. Capture
-existing values with `ReportTags` before writing, then restore using the
-captured TagList. Do not import calculated outputs, action buttons, ownership
-switches or a general stream report as though it were an input snapshot.
+existing values with `ReportTags` before live writes, then restore using the
+captured TagList; this is a live action, not part of editing a CSV. Do not
+import calculated outputs, action buttons, ownership switches or a general
+stream report as though it were an input snapshot.
+
+The packaged Command Script example also has SetTagList/GetTagList controller
+CSVs with an empty first header cell and multiple case columns. Preserve the
+actual file's layout; do not rewrite these as two-column command-script
+TagList files. Edits to either CSV layout do not set or report live values.
 
 For the documented script syntax, `SetTags(TagList, input.csv)` imports a
 TagList; `ReportTags(TagList, template.csv, output.csv)` exports one.
