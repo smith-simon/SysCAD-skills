@@ -528,8 +528,9 @@ class ProcessIdentityTests(unittest.TestCase):
                     self.project = r"C:\Other\Plant.spf\Project.spj"
                 super().dispatch(exe, script_path)
         r = self.call(Switching(values={"A (t/h)": "1"}))
-        self.assertIn(r["status"], ("project-mismatch", "needs-authorization"))
+        self.assertEqual(r["status"], "uncertain")
         self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")  # the block is retained
 
     def test_tag_report_itself_carries_the_project_it_was_read_from(self):
         b = FakeBoundary(values={"A (t/h)": "1"})
@@ -880,7 +881,52 @@ class SenderExitTests(unittest.TestCase):
         r = self.call(self.ExitsOneRewriting(lambda t: [[t[0], "1"], [t[0], "2"]], values={"A (t/h)": "1"}))
         self.assertEqual(r["status"], "uncertain")
         self.assertNotIn("tags", r)
+        self.assertIn("code 1", r["reason"])
         self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_missing_report_after_marker_names_the_exit(self):
+        class NoReport(self.ExitsOne):
+            def dispatch(self, exe, script_path):
+                try:
+                    super().dispatch(exe, script_path)
+                finally:
+                    for f in os.listdir(os.path.dirname(script_path)):
+                        if f.startswith("report-"):
+                            os.remove(os.path.join(os.path.dirname(script_path), f))
+        r = self.call(NoReport(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_project_switched_during_dispatch_is_uncertain_and_blocks(self):
+        class Switching(self.ExitsOne):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:
+                    self.project = r"C:\Other\Plant.spf\Project.spj"
+                super().dispatch(exe, script_path)
+        r = self.call(Switching(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_project_switched_during_a_clean_dispatch_is_uncertain_and_blocks(self):
+        class Switching(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:
+                    self.project = r"C:\Other\Plant.spf\Project.spj"
+                super().dispatch(exe, script_path)
+        r = self.call(Switching(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_project_mismatch_before_any_tag_script_is_still_a_plain_mismatch_and_releases(self):
+        b = FakeBoundary(project=r"C:\Other\Plant.spf\Project.spj", values={"A (t/h)": "1"})
+        r = self.call(b)
+        self.assertEqual(r["status"], "project-mismatch")
+        self.assertEqual(len(b.dispatched), 1)  # only the identity read was sent
+        self.assertEqual(self.call(FakeBoundary(values={"A (t/h)": "1"}))["status"], "ok")
 
     def test_nonzero_exit_with_changed_identity_is_uncertain_and_blocks(self):
         class Restarts(self.ExitsOne):
@@ -890,6 +936,7 @@ class SenderExitTests(unittest.TestCase):
         self.assertEqual(r["status"], "uncertain")
         self.assertNotIn("tags", r)
         self.assertIn("another instance", r["reason"])
+        self.assertIn("code 1", r["reason"])
         self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
 
     def test_sender_timeout_is_never_treated_like_a_nonzero_exit(self):
