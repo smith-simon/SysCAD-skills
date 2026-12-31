@@ -44,6 +44,41 @@ Describe "syscad plugin packaging" {
     }
 }
 
+Describe "syscad-pgm packaging" {
+    It "registers the PGM skill for direct invocation" {
+        $repoRoot = Join-Path $PSScriptRoot ".."
+        $plugin = Get-Content -Raw (Join-Path $repoRoot ".github\plugin\plugin.json") | ConvertFrom-Json
+
+        ($plugin.skills -contains "./skills/syscad-pgm") | Should Be $true
+        $skillPath = Join-Path $repoRoot "skills\syscad-pgm\SKILL.md"
+        Test-Path -LiteralPath $skillPath | Should Be $true
+        $skill = Get-Content -Raw -LiteralPath $skillPath
+        $skill | Should Match "(?m)^name:\s*syscad-pgm\s*$"
+    }
+
+    It "instructs safe source edits without claiming native compilation" {
+        $skillPath = Join-Path $PSScriptRoot "..\skills\syscad-pgm\SKILL.md"
+        $skill = Get-Content -Raw -LiteralPath $skillPath
+
+        $skill | Should Match '(?is)back up.+not in git'
+        $skill | Should Match '(?is)warn.+may reload'
+        $skill | Should Match '(?is)SysCAD has not compiled'
+        $skill | Should Match '(?is)construction.+user'
+    }
+
+    It "routes PGM work to project evidence and shared language references" {
+        $skillPath = Join-Path $PSScriptRoot "..\skills\syscad-pgm\SKILL.md"
+        $skill = Get-Content -Raw -LiteralPath $skillPath
+
+        $skill | Should Match '(?i)inputs.+outputs.+logic'
+        $skill | Should Match '(?is)tag.+verified.+unverified'
+        $skill | Should Match '(?i)language\.md'
+        $skill | Should Match '(?i)tags-and-units\.md'
+        $skill | Should Match '(?i)execution-and-includes\.md'
+        $skill | Should Match '(?i)examples\.md'
+    }
+}
+
 Describe "syscad-clarify packaging" {
     BeforeAll {
         $script:repoRoot = Join-Path $PSScriptRoot ".."
@@ -52,6 +87,7 @@ Describe "syscad-clarify packaging" {
         $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
         $script:knowledgePath = Join-Path $script:repoRoot "knowledge"
         $script:inspectSkillPath = Join-Path $script:repoRoot "skills\syscad-inspect-project\SKILL.md"
+        $script:pgmSkillPath = Join-Path $script:repoRoot "skills\syscad-pgm\SKILL.md"
         $script:readmePath = Join-Path $script:repoRoot "README.md"
     }
 
@@ -147,7 +183,7 @@ Describe "syscad-clarify packaging" {
 
         $policy | Should Match "(?i)live authorization"
         $policy | Should Match "(?i)ask every time"
-        $policy | Should Match "(?i)never starts SysCAD"
+        $policy | Should Match "(?is)plugin does\s+not start SysCAD"
         $policy | Should Match "(?i)human.only"
         $policy | Should Match '(?i)\.cfg.+read.only'
         $policy | Should Match "(?i)screenshots"
@@ -156,7 +192,7 @@ Describe "syscad-clarify packaging" {
 
     It "links skill and knowledge documents to existing local markdown files" {
         $files = @(Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse)
-        $files += Get-Item -LiteralPath $script:skillPath, $script:notesPath, $script:inspectSkillPath
+        $files += Get-Item -LiteralPath $script:skillPath, $script:notesPath, $script:inspectSkillPath, $script:pgmSkillPath
         foreach ($file in $files) {
             $content = Get-Content -Raw $file.FullName
             $links = [regex]::Matches($content, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')
@@ -174,6 +210,7 @@ Describe "syscad-clarify packaging" {
         $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
         $pending.Enqueue((Resolve-Path -LiteralPath $script:skillPath).Path)
         $pending.Enqueue((Resolve-Path -LiteralPath $script:inspectSkillPath).Path)
+        $pending.Enqueue((Resolve-Path -LiteralPath $script:pgmSkillPath).Path)
 
         while ($pending.Count -gt 0) {
             $path = $pending.Dequeue()
