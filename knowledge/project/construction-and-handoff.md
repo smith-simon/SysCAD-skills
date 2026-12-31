@@ -14,6 +14,24 @@ retained database revisions are not a dependable backup.
 For construction, the human performs the changes. Inspect relevant saved or
 live evidence within the approved scope and report remaining uncertainties.
 
+For a request to insert a tank between two units, give the human numbered
+instructions tailored to the identified project, model class and ports:
+
+1. Confirm the upstream and downstream units, the existing material link,
+   flow direction and intended tank model; resolve ambiguous endpoints first.
+2. Back up the project and dependencies as above. The human disconnects the
+   existing connection and places the tank in SysCAD.
+3. The human connects the upstream unit to the tank inlet and the tank outlet
+   to the downstream unit, using appropriate material links and ports, then
+   configures any required tank settings.
+4. The human verifies the Links tables and flowsheet connections, including
+   branches and recycles. Check model behavior and balances as appropriate;
+   any live action remains subject to [authority](../authority.md).
+
+Do not operate the GUI, edit project files, or use scripts, COM or another
+route to perform construction. If an exact SysCAD action or port is unknown,
+say so rather than inventing clicks or connections.
+
 ---
 
 ## Construction Reference
