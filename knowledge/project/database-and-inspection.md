@@ -56,6 +56,47 @@ discovered table names correctly; use bound parameters for tag/revision values.
 `$Connects` endpoints can include port suffixes, so bare-tag equality may miss
 them. Do not invent live property paths from database columns.
 
+For a schema with the columns below, this read-only query returns the saved
+connection records at the latest complete revision. Pass it to
+`Inspect-ModelDatabase.py --database <path> --query <SQL>`; do not substitute
+an incomplete revision if the query returns no rows.
+
+```sql
+SELECT Tag, RevNo, Src, Dst, SrcIONo, DstIONo, ConnectTag, UseStatus
+FROM [$Connects]
+WHERE RevNo = (
+    SELECT MAX(RevNo) FROM [$Revisions]
+    WHERE ModelTblState = 'Done' AND ConnectTblState = 'Done'
+)
+ORDER BY Tag
+```
+
+For flow-path questions:
+
+- Identify the requested unit and use the `$Models` classes and port-qualified
+  `$Connects` records at the same completed revision. A separate script
+  invocation opens a new transaction: use a stable, read-only project copy
+  for multiple invocations and compare revisions; repeat if they differ.
+  Matching revision numbers alone do not prove a changing database was stable.
+  If the schema, revision or connections are unavailable, say so; no rows
+  alone do not prove the unit has no connections.
+- `Src` and `Dst` order does not establish material flow direction. Interpret
+  both endpoints using the unit and pipe port roles, model documentation and
+  the flowsheet; don't assume a port suffix or `UseStatus` means more than
+  the evidence establishes. Tags and port names may themselves contain dots;
+  resolve endpoints against actual model tags rather than splitting at a
+  guessed position. Ask for the flowsheet or detailed Links tables if needed.
+- Trace material links upstream and downstream, including relevant direct
+  links, sources and sinks; omit control and signal links unless requested.
+  At branches identify each destination. Describe each recycle once and
+  identify where it returns rather than repeating the loop. Label unknown
+  link types, directions or endpoints as uncertain; do not invent a path.
+- Distinguish the saved revision from current live project state. The SysCAD
+  [Links table](https://help.syscad.net/Links) separates source, incoming,
+  outgoing and sink material and its detailed view identifies ports and link
+  types; ask the user for evidence when the saved records cannot settle the
+  question. Do not silently combine conflicting saved and live evidence.
+
 The database schema is internal and build-dependent. Values such as
 `<<SR_Cfg>>` or `[[NdJoins]]` are persistence references, not ordinary process
 values. Preserve them as evidence; do not rewrite or casually interpret them.
