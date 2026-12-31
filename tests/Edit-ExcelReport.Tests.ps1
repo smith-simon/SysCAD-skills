@@ -253,7 +253,7 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
 
     It "enforces Excel's address bounds (XFD1048576 is the last cell)" {
         $h = (Get-FileHash $script:book).Hash
-        foreach ($c in "A1048577", "XFE1", "A0") {
+        foreach ($c in "A1048577", "XFE1", "A0", ("A1" + "0" * 5000), (("A" * 5000) + "1")) {
             Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", $c, "--value", "T") | Out-Null
             $script:exitCode | Should Be 2
         }

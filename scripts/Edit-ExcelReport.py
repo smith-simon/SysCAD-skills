@@ -361,7 +361,7 @@ def run(args):
     path = os.path.abspath(args.workbook)
     if not os.path.isfile(path):
         raise Refused("workbook not found")
-    if not re.fullmatch(r"[A-Z]+[1-9]\d*", args.cell) or col_index(args.cell) > MAX_COL \
+    if len(args.cell) > 10 or not re.fullmatch(r"[A-Z]+[1-9]\d*", args.cell) or col_index(args.cell) > MAX_COL \
             or int(re.search(r"\d+", args.cell).group(0)) > MAX_ROW:
         raise Refused("cell must be a valid address between A1 and XFD1048576")
     if not zipfile.is_zipfile(path) or path.lower().endswith(".xlsb"):
