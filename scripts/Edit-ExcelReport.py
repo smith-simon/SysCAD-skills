@@ -246,6 +246,8 @@ def edit_sheet(xml, cell, value):
 def edit_sheet_text(xml, cell, value):
     if re.search("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", value):
         raise Refused("value contains characters that are not valid in XML text")
+    if len(value.encode("utf-16-le")) // 2 > 32767 or value.count("\n") > 253:
+        raise Refused("value exceeds Excel's cell limits (32,767 characters, 253 line feeds)")
     col, row_no = col_index(cell), int(re.search(r"\d+", cell).group(0))
     text = escape(value, {"\r": "&#13;"})
     space = ' xml:space="preserve"' if re.search(r"^\s|\s$|[\t\n]", value) else ""

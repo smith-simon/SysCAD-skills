@@ -380,6 +380,35 @@ zo.close();zi.close();os.replace(tmp,src)" $script:book $c[0] $bytes
         }
     }
 
+    It "refuses values over Excel's cell limits (32,767 characters, 253 line feeds) unchanged and accepts the exact limits" {
+        $py = @'
+import sys, json, importlib.util, io, contextlib
+s = importlib.util.spec_from_file_location("e", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+cases = {"chars_ok": "a" * 32767, "chars_over": "a" * 32768, "lf_ok": "\n".join(["x"] * 254), "lf_over": "\n".join(["x"] * 255),
+         "bmp_pair_ok": "\U0001F600" * 16383 + "a", "bmp_pair_over": "\U0001F600" * 16384}
+out = {}
+for name, v in cases.items():
+    try:
+        m.edit_sheet('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>', "A1", v)
+        out[name] = "edited"
+    except m.Refused:
+        out[name] = "refused"
+print(json.dumps(out))
+'@
+        $r = $py | python - $script:editor | ConvertFrom-Json
+        $r.chars_ok | Should Be "edited"
+        $r.chars_over | Should Be "refused"
+        $r.lf_ok | Should Be "edited"
+        $r.lf_over | Should Be "refused"
+        $r.bmp_pair_ok | Should Be "edited"
+        $r.bmp_pair_over | Should Be "refused"
+
+        $h = (Get-FileHash $script:book).Hash
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", ((1..255 | ForEach-Object { "x" }) -join "`n")) | Out-Null
+        $script:exitCode | Should Be 2
+        (Get-FileHash $script:book).Hash | Should Be $h
+    }
+
     It "refuses a workbook with duplicate ZIP part names" {
         & python -W ignore -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'a');z.writestr('xl/styles.xml',b'<other/>');z.close()" $script:book
         $h = (Get-FileHash $script:book).Hash
