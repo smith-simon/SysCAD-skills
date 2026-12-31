@@ -83,6 +83,33 @@ expressions can be embedded in the file.
   water return through recycles. Slow numerical settling does not prove a
   kinetic mechanism.
 
+### Editing An Extent
+
+A requested extent change changes only the `Extent` line of that reaction; the
+number after `=` is the only token that moves unless the user asks for another
+method or species. Match the reaction by its stoichiometry line, not by the
+`;RCn` comment (a label that SysCAD's editor writes and may not match position).
+Leave `;RCn` comment lines, blank lines, `HeatExchange:`, `End`, the trailing
+`;<LastSelected=n>` and `;<ReactionEditorVer=...>` lines, the encoding and the
+line endings (the packaged examples use CRLF) untouched, and diff against the
+original to confirm one changed line. Report the old and new value as written,
+including the extent method.
+
+On build 139.37100, in a disposable copy of the Demand Example whose copied
+`Project.spj` was set to `HeatCalculations=Off` (the seat lacks Energy Balance;
+the installed example has it On), the unedited copy loaded with error count 0
+and 2 warnings. After the `Extent` of the single reaction in `desuperheat.rct`
+changed from 1 to 0.5 (one line differs), the project loaded with error count 0
+and the same 2 warnings. A misspelled species in that file gave
+`Reaction Load failed` on the three linked RBs (error count 9), so a load error would show.
+The applied extent was not read back, so this shows the edited file parses and
+loads, not that 0.5 is in effect. Editing the file externally while the project
+was open, then switching without saving, retained the edit byte-for-byte.
+After one project save with the `.rct` edited externally while open (extent 0.25), the `.rct` was retained byte-for-byte, not overwritten, with error count 0.
+The warning count rose from 2 to 4 after that save; the cause was not investigated.
+Do not claim the edit is safe; warn if the project may be open, and have
+the user reload or reopen to apply it.
+
 ### Safe Change And Validation
 
 1. Establish the active species database/CFG and actual linked `.rct` path.

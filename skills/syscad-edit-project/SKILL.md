@@ -38,6 +38,9 @@ Read the actual target first and use only the relevant format guidance:
 
 - `.lst` tag lists and `.trn` trends: [tag lists and trends](../../knowledge/project/tag-lists-and-trends.md).
 - Tag import/export CSVs: [tag exchange](../../knowledge/automation/tag-exchange.md).
+- `.rct` reactions: [reactions](../../knowledge/chemistry/reactions.md); an
+  extent change touches only that `Extent` line.
+- `.sac` archive configuration (Dynamic): [archive and historian](../../knowledge/reports/archive-and-historian.md).
 - `.ssc` scripts: [command scripts](../../knowledge/automation/command-scripts.md).
 
 Use the requested tag names and units, verifying them against available
