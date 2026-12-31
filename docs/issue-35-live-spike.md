@@ -7,6 +7,8 @@ copy of the Dynamic Planning Example. Command dispatch, project/build readback,
 Conditions export and Excel report generation were exercised. This is
 mechanism-level evidence, not solver or engineering acceptance: no solve, tag
 write or project save was performed.
+The captured counters do not identify a direct solver state, so that #35
+acceptance criterion remains incomplete.
 
 The proposed test seams were confirmed before recording this protocol:
 
@@ -123,7 +125,8 @@ time and inventories; it was not part of this read-only spike.
 | Loaded project and build readback | Pass | `Planning Example`; Build `139.37100`; `PlantModel.System.PrjFile` feedback pointed to `C:\SysCAD-TestRuns\issue-35-20261231-141843-a8311f08\planning-example-working\ExamplesDynamic\Planning Example.spf\Project.spj`. |
 | `--sendrequired --script` dispatch and fresh completion marker | Pass | Conditions and tag-report scripts returned sender exit code 0 and produced unique markers in `C:\SysCAD-TestRuns\issue-35-20261231-141843-a8311f08`. |
 | Direct `--sendrequired --project` switch | Fail | Sender returned 0 but the project remained Dynamic Plant Example. The authorized maintainer test switched copies with `LoadProject`; this does not permit that command in plugin end-user operation. |
-| Read-only solver/status tags | Pass | Planning Example: simulation time 0, step size 600 s, 0 errors, 13 warnings, 0 Conditions warnings. No solve or convergence claim. |
+| Read-only tag readback | Pass | Planning Example: simulation time 0, step size 600 s, 0 errors, 13 warnings, 0 Conditions warnings. These are tag values, not a solver-state indication. |
+| Direct solver-state detection | Blocked | No direct state tag or native UI/log comparison was captured; the readback does not establish Ready/Running/Paused. COM attachment was unavailable. #35 remains incomplete on this criterion. |
 | Planning Example `Report1` Excel export | Pass | Fresh macro-free workbook feedback named Planning Example and Build `139.37100` at `2026-12-31 14:32 AWST`; 3 tags returned, 8 project-specific tag/unit lookups not found. Packaged source workbook hash was unchanged. |
 | Dynamic Plant Example load | Fail for this license | `HeatCalculations=On`; Energy Balance license errors and startup failure, plus reaction/species errors. Not clean acceptance evidence. |
 | Read-only COM attachment | Blocked | `GetActiveObject("SysCADSimulator93.Application")` returned “Operation unavailable”; no `Dispatch`/`DispatchEx` fallback. |
