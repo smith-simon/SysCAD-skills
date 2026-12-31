@@ -50,7 +50,8 @@ Describe "syscad-clarify packaging" {
         $script:pluginPath = Join-Path $script:repoRoot ".github\plugin\plugin.json"
         $script:skillPath = Join-Path $script:repoRoot "skills\syscad-clarify\SKILL.md"
         $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
-        $script:knowledgePath = Join-Path $script:repoRoot "skills\syscad-clarify\knowledge"
+        $script:knowledgePath = Join-Path $script:repoRoot "knowledge"
+        $script:inspectSkillPath = Join-Path $script:repoRoot "skills\syscad-inspect-project\SKILL.md"
         $script:readmePath = Join-Path $script:repoRoot "README.md"
     }
 
@@ -76,16 +77,17 @@ Describe "syscad-clarify packaging" {
         $skill | Should Match "(?i)local notes"
         $skill | Should Match "(?i)official"
         $skill | Should Match "(?i)build"
-        $skill | Should Match "(?i)unconfirmed mismatch"
+        $evidence = Get-Content -Raw (Join-Path $script:knowledgePath "evidence.md")
+        $evidence | Should Match "(?i)unconfirmed mismatch"
         $skill | Should Match "(?i)web"
     }
 
-    It "provides concise original local notes for the specified topics" {
+    It "routes questions to the shared topic notes" {
         Test-Path $script:notesPath | Should Be $true
 
         $notes = Get-Content -Raw $script:notesPath
         $notes | Should Match "(?i)PGM language"
-        $notes | Should Match "(?i)Project structure"
+        $notes | Should Match "(?i)Project"
         $notes | Should Match "(?i)Reports"
         $notes | Should Match "(?i)Automation"
         $notes | Should Match "(?i)Species"
@@ -93,28 +95,24 @@ Describe "syscad-clarify packaging" {
         $notes | Should Match "(?i)Dynamic"
     }
 
-    It "bundles reusable topic knowledge as multiple local files" {
+    It "bundles the approved shared knowledge topics" {
         Test-Path $script:knowledgePath | Should Be $true
 
         $topicFiles = @(
-            "00_README.md",
-            "01_PGM_Language.md",
-            "02_Unit_Operations.md",
-            "03_Species_Reactions.md",
-            "04_Project_Structure.md",
-            "05_Reports_Historian_Automation.md",
-            "06_Troubleshooting_FAQ.md",
-            "07_COM_Automation.md",
-            "08_PGM_Worked_Examples.md",
-            "09_Unit_Op_Configuration.md",
-            "10_Convergence_Solver_Strategy.md",
-            "11_Dynamic_Simulation.md",
-            "12_Excel_Archive_Reports.md",
-            "13_File_Editing_Safety.md",
-            "14_AI_Project_Inspection.md",
-            "15_Modelling_Control_Practice.md",
-            "ASSISTANT_POLICY.md",
-            "EVIDENCE.md"
+            "authority.md", "evidence.md",
+            "project\files-and-configuration.md", "project\database-and-inspection.md",
+            "project\file-editing-and-dependencies.md", "project\construction-and-handoff.md",
+            "pgm\language.md", "pgm\tags-and-units.md",
+            "pgm\execution-and-includes.md", "pgm\examples.md",
+            "chemistry\species.md", "chemistry\reactions.md",
+            "models\general-and-control.md", "models\separation-and-washing.md",
+            "models\comminution-and-classification.md", "models\tanks-pipes-pumps.md",
+            "simulation\convergence.md", "simulation\dynamic.md",
+            "simulation\modelling-and-control.md", "troubleshooting\symptoms.md",
+            "automation\command-scripts.md", "automation\tag-exchange.md",
+            "automation\live-control.md", "reports\overview.md", "reports\excel.md",
+            "reports\archive-and-historian.md", "historical\com-experiments.md",
+            "historical\graphics-experiments.md"
         )
 
         foreach ($topicFile in $topicFiles) {
@@ -124,42 +122,79 @@ Describe "syscad-clarify packaging" {
 
     It "routes the skill through the local notes index" {
         $skill = Get-Content -Raw $script:skillPath
-        $notes = Get-Content -Raw $script:notesPath
 
         $skill | Should Match "(?i)local notes"
         $skill | Should Match "(?i)relevant topic file"
-        $notes | Should Match "(?i)02 Unit Operations"
-        $notes | Should Match "(?i)06 Troubleshooting"
-        $notes | Should Match "(?i)08 PGM Worked Examples"
-        $notes | Should Match "(?i)09 Unit Op Configuration"
-        $notes | Should Match "(?i)13 File Editing Safety"
-        $notes | Should Match "(?i)14 Project Inspection"
-        $notes | Should Match "(?i)15 Modelling Control Practice"
-        $notes | Should Match "(?i)Assistant Policy"
-        $notes | Should Match "(?i)Evidence"
     }
 
-    It "contains the two accepted hard-won facts" {
-        $notes = Get-Content -Raw $script:notesPath
-
-        $notes | Should Match "(?i)ReportConditions"
-        $notes | Should Match "(?i)139\.37057"
-        $notes | Should Match "(?i)CSV"
-        $notes | Should Match "(?i)Conditions"
-        $notes | Should Match "(?i)LoadProject"
-        $notes | Should Match "(?i)without saving"
+    It "routes project inspection to shared saved-state and construction guidance" {
+        $skill = Get-Content -Raw $script:inspectSkillPath
+        $skill | Should Match "(?i)database-and-inspection\.md"
+        $skill | Should Match "(?i)construction-and-handoff\.md"
     }
 
-    It "marks carried hard-won facts unverified until re-verified" {
-        $notes = Get-Content -Raw $script:notesPath
+    It "distinguishes earlier evidence from an untested target build" {
+        $evidence = Get-Content -Raw (Join-Path $script:knowledgePath "evidence.md")
+        $evidence | Should Match "(?i)139\.37088"
+        $evidence | Should Match "(?i)139\.37100"
+        $evidence | Should Match "(?i)unverified"
+    }
 
-        $notes | Should Match "(?i)unverified"
-        $notes | Should Match "(?i)139\.37100"
+    It "states the agreed live-action and file-editing boundaries" {
+        $policy = Get-Content -Raw (Join-Path $script:knowledgePath "authority.md")
+
+        $policy | Should Match "(?i)live authorization"
+        $policy | Should Match "(?i)ask every time"
+        $policy | Should Match "(?i)never starts SysCAD"
+        $policy | Should Match "(?i)human.only"
+        $policy | Should Match '(?i)\.cfg.+read.only'
+        $policy | Should Match "(?i)screenshots"
+        $policy | Should Not Match "(?i)authorised isolated learning"
+    }
+
+    It "links skill and knowledge documents to existing local markdown files" {
+        $files = @(Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse)
+        $files += Get-Item -LiteralPath $script:skillPath, $script:notesPath, $script:inspectSkillPath
+        foreach ($file in $files) {
+            $content = Get-Content -Raw $file.FullName
+            $links = [regex]::Matches($content, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')
+            foreach ($link in $links) {
+                $target = $link.Groups[1].Value
+                if ($target -notmatch '^[a-zA-Z]+:') {
+                    Test-Path -LiteralPath (Join-Path $file.DirectoryName ($target -replace '/', '\')) | Should Be $true
+                }
+            }
+        }
+    }
+
+    It "makes every shared topic reachable from an implemented skill" {
+        $pending = New-Object 'System.Collections.Generic.Queue[string]'
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $pending.Enqueue((Resolve-Path -LiteralPath $script:skillPath).Path)
+        $pending.Enqueue((Resolve-Path -LiteralPath $script:inspectSkillPath).Path)
+
+        while ($pending.Count -gt 0) {
+            $path = $pending.Dequeue()
+            if (-not $seen.Add($path)) { continue }
+            $content = Get-Content -Raw -LiteralPath $path
+            $links = [regex]::Matches($content, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')
+            foreach ($link in $links) {
+                $target = $link.Groups[1].Value
+                if ($target -notmatch '^[a-zA-Z]+:') {
+                    $resolved = Resolve-Path -LiteralPath (Join-Path (Split-Path $path) ($target -replace '/', '\'))
+                    $pending.Enqueue($resolved.Path)
+                }
+            }
+        }
+
+        foreach ($file in (Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse)) {
+            $seen.Contains($file.FullName) | Should Be $true
+        }
     }
 
     It "retains carried hard-won project and runtime facts" {
-        $notes = Get-Content -Raw $script:notesPath
-        $topicFiles = Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md"
+        $notes = ""
+        $topicFiles = Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse
         foreach ($topicFile in $topicFiles) {
             $notes += Get-Content -Raw $topicFile.FullName
         }
@@ -170,6 +205,12 @@ Describe "syscad-clarify packaging" {
         $notes | Should Match "(?i)Bulk Tag Change"
         $notes | Should Match "(?i)Archive Reporter"
         $notes | Should Match "(?i)per-second"
+        $notes | Should Match "(?i)ReportConditions"
+        $notes | Should Match "(?i)139\.37057"
+        $notes | Should Match "(?i)LoadProject"
+        $notes | Should Match "(?i)without saving"
+        $notes | Should Match "(?i)ModelTblState"
+        $notes | Should Match "(?i)ConnectTblState"
     }
 
     It "adds syscad-clarify to installation instructions" {

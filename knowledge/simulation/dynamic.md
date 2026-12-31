@@ -1,9 +1,8 @@
 # Dynamic Simulation
 
-Use Dynamic when physical time, inventory, startup/shutdown, surge or control
-response matters. ProBal iterations are numerical iterations, not residence
-time or transient history. Both modes require mass/energy acceptance; Dynamic
-balances include accumulation.
+Dynamic addresses physical time, inventory, startup, surge and control
+response. ProBal iterations are numerical, not transient history. For balance
+checks, see [conservation and edge cases](modelling-and-control.md#conservation-and-edge-cases).
 
 ## Establish The Study
 
@@ -101,7 +100,8 @@ PID, loosen tolerances or disable physical features to improve speed.
 
 On supported builds, `SolveUntilCount(n)` requests a Dynamic step cutoff;
 `SolveUntilTime(seconds)` requests elapsed simulation time, not an absolute
-clock target or wall-clock timeout. These are documented as start/wait/stop
+clock target or wall-clock timeout. Both require build 139.37057 or later.
+These are documented as start/wait/stop
 sequences. **Do not promise an exact final step or time.** In scoped Build
 139.37088 tests, count 5 produced 6 steps at both 1 s and 0.5 s timesteps;
 a 2 s time request at 0.5 s produced 3 s of advancement. This is evidence of
@@ -136,7 +136,7 @@ does not reverse simulated time, inventories or controller state.
 References: [command semantics](https://help.syscad.net/Command_Scripts),
 [step health](https://help.syscad.net/Solver_Setting_-_Convergence),
 [Dynamic Tank](https://help.syscad.net/Tank_-_Dynamic_Mode), and scoped native
-observations in the [evidence ledger](EVIDENCE.md).
+observations in the [evidence ledger](../evidence.md).
 
 ## Acceptance And Evidence
 
@@ -145,7 +145,7 @@ total/phase/species/energy balances with accumulation and reaction/source/sink
 terms. Preserve message history where needed; a final Conditions export is
 only the current Conditions tab. Label time-limited snapshots as diagnostic.
 
-See [solver strategy](10_Convergence_Solver_Strategy.md),
-[archive reporting](12_Excel_Archive_Reports.md),
-[control practice](15_Modelling_Control_Practice.md) and the official
+See [solver strategy](convergence.md),
+[archive reporting](../reports/excel.md),
+[control practice](modelling-and-control.md) and the official
 [Solver Methodology](https://help.syscad.net/Solver_Methodology).

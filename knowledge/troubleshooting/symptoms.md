@@ -1,6 +1,4 @@
-# Troubleshooting & FAQ
-
-Navigation: [Main Page](https://help.syscad.net/Main_Page) → [FAQ & Troubleshooting](https://help.syscad.net/Frequently_Asked_Questions)
+# Troubleshooting
 
 ## Common Failure Modes
 
@@ -8,7 +6,7 @@ Navigation: [Main Page](https://help.syscad.net/Main_Page) → [FAQ & Troublesho
 - Check tear stream residuals in the **Solver Status** window
 - Look for controllers writing conflicting values to the same tag
 - Check for over-specified models (too many constraints)
-- Follow [convergence diagnosis](10_Convergence_Solver_Strategy.md); preserve tolerances and tuning unless an approved, evidence-based test calls for a change
+- Follow [convergence diagnosis](../simulation/convergence.md); preserve tolerances and tuning unless an approved, evidence-based test calls for a change
 - Check for zero-flow paths that create degenerate equations
 - → https://help.syscad.net/Solver_Settings | https://help.syscad.net/Convergence_Methods | https://help.syscad.net/Solver_Status
 
@@ -52,8 +50,8 @@ Navigation: [Main Page](https://help.syscad.net/Main_Page) → [FAQ & Troublesho
 - Dispatch exited but no final report: inspect native messages and the fresh
 	run directory. Execution errors abort later commands, including restoration.
 	A timeout does not cancel SysCAD; do not dispatch again blindly.
-- COM attachment unavailable: use native scripts or screenshots. Do not launch
-	a second session or register COM as an implicit fallback.
+- COM attachment unavailable: use the alternatives allowed by
+	[authority](../authority.md).
 - Source defaults not visible: existing persisted inputs may be retained. Do
 	not reset all PGM variables. For display issues check More and Show Concealed.
 - Missing historical revision: saves may prune history. Compare the external
@@ -63,8 +61,8 @@ Navigation: [Main Page](https://help.syscad.net/Main_Page) → [FAQ & Troublesho
 - Final aggregate lags one solve: check cross-PGM termination ordering and
 	refresh final native boundary actuals.
 
-See [safe automation](07_COM_Automation.md) and
-[file safety](13_File_Editing_Safety.md). A human performs construction changes
+See [safe automation](../automation/live-control.md) and
+[file safety](../project/file-editing-and-dependencies.md). A human performs construction changes
 even when they are suggested as a troubleshooting step.
 
 ## Help Links

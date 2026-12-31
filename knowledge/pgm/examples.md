@@ -1,25 +1,8 @@
-# PGM Worked Patterns
+# PGM Examples
 
-Read [language and native UI rules](01_PGM_Language.md) and
-[control practice](15_Modelling_Control_Practice.md). These are **fragments**,
-not precompiled controllers. Use declarations/lifecycle from the actual owning
-PGM. Native-test adapted source only within approved scope; label source-only
-checks accurately. No example authorises model construction
-or a write to an unverified native property.
+These fragments are not precompiled controllers. Use the actual
+owning PGM and label source-only checks; see [evidence](../evidence.md).
 
-## Lifecycle
-
-| Location | Purpose |
-| --- | --- |
-| Native pre-start/start callbacks | Validate stable configuration and apply authorised solve-start inputs at the supported phase |
-| Main file body | Iterative reads and flow-dependent calculations |
-| `TerminateSolution()` | Refresh final native actuals and report; solver stopped does not prove convergence |
-| Class `Init()`, `Exec()`, `ReadFinal()` | Ordinary methods called explicitly by the owner, not automatically registered callbacks |
-
-Use the installed General Controller lifecycle. Initialise only state that
-must reset; source defaults need not migrate persisted inputs. Construction
-and structural submodel changes belong to the human, not startup callbacks.
-An arbitrary iteration counter is not a convergence test.
 
 ## Guarded Ratio
 
@@ -124,19 +107,6 @@ Use `*{s}` for appropriate stopped-only inputs, `{h}` for secondary fields,
 Do not use concealed persisted inputs as temporary working storage by default.
 See the language guide for full declarations and visibility behaviour.
 
-## Includes And Final Reporting
-
-An include is expanded where `>>` appears. Declare required globals before
-the include and instances/calls after their class definitions. Main programs
-end at `$`; included class/function files must not terminate the main program.
-Allow automatic reload. When claiming native validation, confirm every affected
-owner loaded the changed include and verify relevant tags/behavior.
-
-Final aggregates should read final native boundary actuals or use an explicit
-central orchestration contract. Reading another PGM's termination-only output
-can produce a one-solve lag. Annual production needs the agreed wet/dry basis,
-operating hours and treatment of gas; a requested feed is not measured product.
-
 ## Debugging And Validation
 
 Expose the first failing intermediate value/count, mapping and method through
@@ -148,7 +118,7 @@ Test normal, zero, endpoint, invalid mapping, monitor-only and restoration
 cases appropriate to the change. Preserve calibrated values and independent
 interlocks. A native readback tests a command; physical closure and convergence
 remain separate. For Dynamic timing/accumulators use
-[Dynamic guidance](11_Dynamic_Simulation.md), not ProBal iteration recipes.
+[Dynamic guidance](../simulation/dynamic.md), not ProBal iteration recipes.
 
 Official references: [PGMs](https://help.syscad.net/PGMs),
 [General Controller](https://help.syscad.net/General_Controller),

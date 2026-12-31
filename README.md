@@ -8,6 +8,8 @@ Add this repository as a plugin marketplace in Copilot CLI, the GitHub Copilot a
 
 In VS Code, enable `chat.plugins.enabled` in your workspace or user settings. Organisation policy may block plugin installation or invocation.
 
-The initial package is tested with SysCAD build 139.37100 and Python 3.11+ on Windows.
+The package targets SysCAD build 139.37100 and Python 3.11+ on Windows. Report
+the build actually tested; earlier-build observations do not establish native
+behavior on 139.37100.
 
 For the local SysCAD live-test setup, see [test projects](docs/test-projects.md).

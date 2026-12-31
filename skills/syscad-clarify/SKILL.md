@@ -18,10 +18,6 @@ Use this skill for general SysCAD behaviour questions.
 6. Return the answer first, with a short explanation and the relevant official link.
 7. Never copy large help sections. Keep the answer concise and original.
 
-Use official terms and link the help page. Separate:
-
-- Verified facts: supported by local evidence or repeatable live testing.
-- Unverified facts: carried from earlier work but not re-tested.
-- Unconfirmed mismatch: a local note and official help disagree but neither has been repeatably tested on the same build.
-
-Record a confirmed documentation error only after a repeatable live test on the same build.
+Use official terms and link the help page. For tested claims, build attribution
+and disagreements, follow [evidence](../../knowledge/evidence.md). Before
+recommending actions, follow [authority](../../knowledge/authority.md).

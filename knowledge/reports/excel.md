@@ -1,20 +1,4 @@
-# Excel Reports & Archive Reporter
-
-Navigation: [Excel Reports](https://help.syscad.net/Excel_Reports) | [Archive Reporter](https://help.syscad.net/Archive_Reporter)
-
----
-
-## Overview of Reporting Options
-
-| Method | Output | When to use |
-|--------|--------|-------------|
-| **Excel TagList/TagTable/TagSelect** | Workbook populated by SysCAD report execution via Excel COM | Engineering analysis, formatted balances |
-| **Native CSV** | `ReportTags` and `ReportConditions` from `.ssc` | Focused checks without Excel or a new model |
-| **Archive Reporter** | Dynamic data in SQLite, CSV or text | Time/trigger-based history and statistics |
-| **Sensitivity workflow** | One result set per accepted case | Approved input sweeps with capture/restoration |
-| **Quick View / Trend Window** | In-SysCAD tag viewer | Spot-checking, on-screen trending |
-
----
+# Excel Reports
 
 ## Excel Report Contracts
 
@@ -42,29 +26,11 @@ Excel formula recalculation alone does not establish that SysCAD refreshed data.
    searches, inspect XLSX ZIP/XML shared/inline strings, formulas and defined
    names without launching Excel. Report inaccessible or unsupported formats.
 
+Read-only reporting must not execute imports or arbitrary workbook macros.
+
 TagSelect reports can construct row membership. Validate actual selected tags
 and counts; do not assume another regex engine proves SysCAD selector behaviour.
 Do not launch/close Excel or SysCAD sessions implicitly to repair a report.
-
----
-
-## Archive Reporter
-
-The official Archive Reporter is for **Dynamic** projects. Its text
-configuration is `.sac`, edited through the Archive Editor and loaded/reloaded
-from Project Settings. Tables can write SQLite, CSV or text; periods, offsets
-and trigger conditions govern recording. It is not a generic ProBal
-after-every-solve `.arc` mechanism.
-
-Verify enabled tables, output paths, period/trigger, units, significant digits,
-first-point policy and clearing/retention settings. A table with neither a
-period nor a trigger does not accumulate data. Message/Event logging options
-are separate from `ReportConditions`, which exports only current Conditions.
-
-Aggregate functions have units and timing requirements. In particular, the
-documented `Sum`/`SumTotal` flow inputs use a per-second basis; do not integrate
-a t/h value as though it were t/s. Check recording interval and simulation
-timestep independently. Read output databases in URI read-only mode.
 
 ---
 
@@ -91,31 +57,15 @@ and Conditions. Restore and verify original inputs before any final save.
 
 ---
 
-## Automating Reports via COM/Python
+## Automating Reports
 
-Use [safe automation](07_COM_Automation.md). Native `.ssc` scripts can call
+Use [safe automation](../automation/live-control.md). Native `.ssc` scripts can call
 `GenerateTagReport(filename, reportName)` for an existing Excel report or
 `ReportTags` for an Excel-free CSV. Verify report names, tag inputs, units and
 the intended existing instance before execution. Excel imports can change
 many inputs; review the report's actual tag list and capture a restoration set.
 
-For Python, use the installed build's documented COM interface only after
-successful attach and identity checks. Do not invent COM ProgIDs, methods,
-refresh tags or a fixed 120-second solve limit. Failure to attach is not a
-reason to launch a second session.
-
----
-
-## Get Tag List Model
-
-An existing **Get Tag List** model can gather tags according to its configured
-trigger and format. Verify its actual fields and timing in the installed build;
-do not assume every such model automatically writes CSV after every solve.
-
-A human must place any new reporting model and configure structural changes.
-For an ad hoc export, `ReportTags` needs no new flowsheet model and is usually
-the smaller choice. Excel can consume its CSV without becoming the automation
-control path.
+Follow [authority](../authority.md) for live report execution.
 
 ---
 

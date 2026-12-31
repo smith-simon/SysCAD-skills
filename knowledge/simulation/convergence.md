@@ -1,10 +1,10 @@
-# Convergence And Solver Strategy
+# Convergence and Solver Strategy
 
-Applies to ProBal unless stated otherwise. Establish the installed build, mode,
-flow method, heat/species/PSD basis and existing controller ownership first.
-Dynamic projects also require timestep, inventory and per-step convergence
-checks. Flash Train is a specialised ProBal macro model, not a third project
-solver mode or a prerequisite for every phase-change energy balance.
+This guide applies to ProBal unless otherwise stated. For Dynamic time and
+step checks, see [Dynamic simulation](dynamic.md). ProBal iterates against
+active convergence criteria. Controlled variables are
+driven by controllers or PGMs; referenced variables are read by them. A stopped
+solver is not necessarily converged.
 
 ## What A Tear Represents
 
@@ -42,8 +42,8 @@ Wegstein or Broyden as though they were verified SysCAD menu options.
 	only within the approved batch; otherwise state the remaining runtime limit.
 	A short `SolveUntilCount()` trace is diagnostic, not convergence acceptance.
 6. Escalate to calibration, chemistry, species treatment, topology or tuning
-	only with evidence and approval. Human flowsheet construction remains
-	human-only. Never loosen tolerances just to clear a warning.
+	only with evidence and approval; follow [authority](../authority.md).
+	Never loosen tolerances just to clear a warning.
 
 | Observed pattern | Discriminating check, not an automatic fix |
 |---|---|
@@ -119,4 +119,15 @@ placement or structural circuit change is specified for the human to perform.
 - [Tolerance testing](https://help.syscad.net/Tolerance_Testing)
 - [Global tear settings](https://help.syscad.net/Solver_Setting_-_GlobalTear)
 - [Flash Train](https://help.syscad.net/Flash_Train)
-- [Safe automation and messages](07_COM_Automation.md)
+- [Safe automation and messages](../automation/live-control.md)
+
+## Flash Train (Steady State only)
+Specialised macro model for interacting flash units in ProBal, not a third
+project solver mode or a requirement for every phase change.
+→ https://help.syscad.net/Flash_Train
+
+## Solver Status
+The Solver Status window shows convergence progress, error messages, and which tags are not converging.
+→ https://help.syscad.net/Solver_Status
+
+---

@@ -1,35 +1,4 @@
-# Modelling And Control Practice
-
-Use with [inspection](14_AI_Project_Inspection.md), [PGM](01_PGM_Language.md),
-[convergence](10_Convergence_Solver_Strategy.md) and
-[safe automation](07_COM_Automation.md). Principles below apply to both modes
-unless qualified. A successful ProBal regression does not validate Dynamic
-timing, holdup or restart behaviour.
-
-## Define The Engineering Contract
-
-Before a change, identify the decision the model supports, its accuracy needs,
-the physical boundary, independent inputs, calculated outputs and constraints.
-Record dry/wet basis, phase/species basis, temperature/pressure assumptions,
-PSD basis, property model, operating hours and calibration provenance. Avoid
-turning a cleanup into a change of engineering assumptions.
-
-For each proposed unit/control, specify:
-
-| Contract | Evidence required |
-|---|---|
-| Physical behaviour | Conservation, capacity, attainable targets, limiting cases |
-| Model choice | Actual native class, selected method and enabled submodels |
-| Connectivity | Named units/ports, link direction, recycles and external boundary |
-| Material basis | Species/phases, reaction stoichiometry, PSD definitions and routing |
-| Ownership | Writer, writable actuator, measured variable, demand propagation |
-| Lifecycle | Startup, iterative calculation, final reporting and restart behaviour |
-| Acceptance | Native convergence, branch/boundary balances, meaningful tolerances |
-
-**Human-only construction:** provide these specifications and exact actions for
-adding/changing units, links, ports, graphics or structural submodels. Request
-the human's work in SysCAD, then verify it. Do not implement construction by
-API, mouse automation or database changes.
+# Modelling and Control Practice
 
 ## One Effective Writer Per Actuator
 
@@ -57,15 +26,8 @@ is starved, summing that flow to command the supplier creates a self-reinforcing
 shortfall. Sum verified consumer demand on a common basis, and independently
 compare actual delivery with demand.
 
-For dry reagent flow `DryFlow` and mass concentration fraction `Fraction`:
-
-```text
-MixedFlow = DryFlow / Fraction
-WaterFlow = MixedFlow - DryFlow
-0 < Fraction <= 1
-```
-
-Convert percent to fraction explicitly. A monitored consumer's retained native
+See the [reagent example](../pgm/examples.md) for dry/mixed-flow arithmetic.
+A monitored consumer's retained native
 mixed-solution command contributes `MixedDemand * Fraction` to dry demand.
 Confirm that this really is a mass concentration, not volume concentration or
 active-component content. Validate each route/concentration before changing a
@@ -79,15 +41,9 @@ settings once at their authorised lifecycle point. Keep feed-dependent doses,
 moisture adjustments and balances iterative. Removing repeated writes is a
 simplification, not proof of a solve-time improvement.
 
-Native stopped-only declarations can keep solve-start assumptions stable.
-Class methods run only when explicitly called. Includes expand in their owning
-scope and may contain executable code; inspect that scope before declaring a
-symbol dead. End-of-file `$` belongs to a main PGM, not a reusable include.
-
-Avoid aggregating another controller's termination-only output from your own
-termination callback. Ordering can produce a one-solve lag. Prefer final native
-boundary values or an explicitly verified evaluation order. Test a changed
-input and the aggregate **in the same solve**, then restore and repeat.
+See [PGM execution](../pgm/execution-and-includes.md) for lifecycle and
+include behavior. When validating final aggregates, test a changed input and
+the aggregate in the same solve, then restore and repeat.
 
 Refresh final actuals before reporting. A requested feed rate is not measured
 production. Declare wet/dry and gas treatment: for example, solid plus liquid
@@ -139,13 +95,10 @@ clear rosters with an unneeded hierarchy or generic registry.
 Use visible operating inputs, primary actuals and actionable health. Put
 secondary diagnostics behind More and conceal implementation state. Explain
 non-obvious command-versus-measurement distinctions with short native help.
-Check Show Concealed before adding visibility workarounds. Source defaults do
-not replace persisted inputs; never reset all inputs to refresh layout.
+Check Show Concealed before adding visibility workarounds; see
+[PGM declarations](../pgm/language.md) for persisted inputs.
 
-Before removing a field, inspect includes, instances, PID/SetTag consumers,
-Excel reports, historian/archive configuration and external scripts. Search
-both literal names and constructed prefixes; retain evidence of incomplete
-searches. Keep external tag contracts explicit and coordinate migrations.
+Before removing a field, follow [tag dependency checks](../project/file-editing-and-dependencies.md).
 
 ## One-Shot Configuration Applies
 
@@ -166,8 +119,8 @@ and explicit one-shot apply express the actual requirement.
 The most useful sequence is a local hypothesis, one discriminating read/test,
 the smallest change and native validation. Use saved DB inspection for
 inventory, small CSV contracts for behaviour, screenshots for UI ambiguity,
-and official docs for unknown build-specific APIs. Excel and COM are optional,
-not mandatory first steps.
+and official docs for unknown build-specific APIs. COM is limited to the
+identification checks in [authority](../authority.md).
 
 Read reviewer/subagent suggestions as leads, not findings. Recheck controlling
 code and contrary evidence before accepting them. A failed search, source
