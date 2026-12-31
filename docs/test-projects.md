@@ -51,7 +51,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 - | Issue #1 task | Selected coverage | Live status |
   |---|---|---|
   | Inspect ProBal units and flows | Cooling Tower Example | Planned; not live-verified |
-  | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Paths and modes verified locally; not live-verified |
+  | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Copied Cooling Tower: ProBal, last-saved 139.37009, `$Prj\..\CfgFiles\General Example.cfg`; copied Dynamic Plant: Dynamic, last-saved 139.30115. Configured paths exist; not live-verified |
   | Read reactions, equations and extents | Cooling Tower and Dynamic Plant reaction files | File presence only; live verification remains |
   | PGM and Model Procedure editing | Dynamic Plant PGM and Foundry Model Procedure/PGM files | File presence only; live compilation remains |
   | Bounded Dynamic runs | Dynamic Plant Example | Planned; not live-verified |
