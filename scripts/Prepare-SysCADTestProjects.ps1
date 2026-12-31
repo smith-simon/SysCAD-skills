@@ -8,6 +8,10 @@ $ErrorActionPreference = "Stop"
 
 $projects = @(
     @{
+        Source = "Examples\02 Features\Water Treatment (Demand) Example.spf"
+        Destination = "Examples\02 Features\Water Treatment (Demand) Example.spf"
+    },
+    @{
         Source = "Examples\03 UnitModels\Cooling Tower Example.spf"
         Destination = "Examples\03 UnitModels\Cooling Tower Example.spf"
     },
@@ -18,10 +22,18 @@ $projects = @(
     @{
         Source = "ExamplesDynamic\Foundry Example.spf"
         Destination = "ExamplesDynamic\Foundry Example.spf"
+    },
+    @{
+        Source = "ExamplesDynamic\Planning Example.spf"
+        Destination = "ExamplesDynamic\Planning Example.spf"
     }
 )
 
 $cfgDirectories = @(
+    @{
+        Source = "Examples\02 Features\CfgFiles"
+        Destination = "Examples\02 Features\CfgFiles"
+    },
     @{
         Source = "Examples\03 UnitModels\CfgFiles"
         Destination = "Examples\03 UnitModels\CfgFiles"
