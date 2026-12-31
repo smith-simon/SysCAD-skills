@@ -53,7 +53,8 @@ new output path; a `.lst` document is not that CSV template. Quote paths with
 spaces. Creating the script does not generate a report and does not authorize
 running it.
 
-For `.lst`, tag CSV, `.trn` and `.ssc`, whether SysCAD overwrites external
-edits on save or close is unverified on build 139.37100. Warn rather than
-claiming the edits are safe from overwrite; report that native acceptance has
-not been checked.
+On build 139.37100, one project save overwrote external edits to an open
+`.lst` and `.trn`; other save or close behavior remains dependent on the
+project and how files are used. Warn rather than claiming edits are safe from
+overwrite. Report native acceptance only for the specific build and example
+actually tested.
