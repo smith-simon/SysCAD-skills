@@ -63,7 +63,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 
 - | Issue #1 task | Selected coverage | Live status |
   |---|---|---|
-  | Inspect ProBal units and flows | Cooling Tower Example | Saved connectivity checked; native comparison blocked after the heat-off load/readback script timed out |
+  | Inspect ProBal units and flows | Cooling Tower Example | Saved connectivity checked; native comparison blocked by missing licences |
   | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Copied Cooling Tower: ProBal, last-saved 139.37009, `$Prj\..\CfgFiles\General Example.cfg`; copied Dynamic Plant: Dynamic, last-saved 139.30115. Configured paths exist; not live-verified |
   | Read reactions, equations and extents | Cooling Tower and Dynamic Plant reaction files | File presence only; live verification remains |
   | PGM and Model Procedure editing | Water Treatment and Planning PGM; Foundry Model Procedure | Generated PGM include compiled in both modes; standalone PGM, execution and Model Procedure compilation remain unverified |
@@ -101,14 +101,20 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   Example, `Ready`, 0 errors and 16 warnings. A single maintainer
   `LoadProject` and readback script returned sender exit 0 but neither the
   identity report nor its final Conditions marker appeared within 90 seconds.
-  The script was not retried; no solve or save was issued. The loaded project,
-  script completion, and Cooling Tower error/warning state are unknown, so the
-  native connectivity comparison remains blocked. The slot was released with
-  the coordinator warned that SysCAD state needs assessment. Evidence is in
+  The script was not retried; no solve or save was issued. At timeout the
+  loaded project and script completion were unknown. The slot was released
+  with the coordinator warned that SysCAD state needed assessment. Evidence is in
   `C:\SysCAD-TestRuns\issue-27-native-84fc1157573346ca94780d0af49c0eda`.
 - After the timeout, the user inspected SysCAD and reported that it was idle,
-  safe for a new script, and had no project loaded. This later human assessment
-  does not establish why the marker was absent or verify Cooling Tower connectivity.
+  safe for a new script, and had no project loaded.
+- A later user-supplied screenshot of the General Message Log shows the
+  private Cooling Tower project's `LoadProject` command terminated because
+  the project could not open. SysCAD reported required add-on `HEATBAL` as
+  unlicensed, unit types `CoolingTower`, `SimpleHX` and `SimpleHeater` as not
+  licensed, and three units not allowed by the ProBal solver and model add-on
+  licences. The screenshot is a session attachment, not part of this repository.
+  The native connectivity comparison remains unverified; turning off heat
+  calculations in this copy did not remove the reported licensing blocker.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
