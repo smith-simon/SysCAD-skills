@@ -44,6 +44,14 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
             & python $py $Path $Xml
         }
 
+        function Set-Part {
+            param([string]$Path, [string]$Name, [string]$Xml)
+            $code = "import sys,zipfile,shutil`nsrc,name,xml=sys.argv[1:4]`nout=src+'.new'`nwith zipfile.ZipFile(src) as a, zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as b:`n  for i in a.infolist():`n    b.writestr(i, xml.encode() if i.filename==name else a.read(i.filename))`nshutil.move(out,src)"
+            $py = Join-Path $script:work "setpart.py"
+            Set-Content $py $code
+            & python $py $Path $Name $Xml
+        }
+
         function Get-Sheet {
             param([string]$Path, [string]$Name = "xl/worksheets/sheet1.xml")
             (& python -c "import sys,zipfile;print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode(),end='')" $Path $Name) -join "`n"
@@ -252,6 +260,53 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         (Get-FileHash $script:book).Hash | Should Be $h
         Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "XFD1048576", "--value", "T") | Out-Null
         $script:exitCode | Should Be 0
+    }
+
+    It "ignores sheet elements outside the sheets list but refuses an ambiguous sheet name inside it" {
+        $ns = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+        $head = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' + $ns + '><sheets><sheet name="Report" sheetId="1" r:id="rId7"/><sheet name="Other" sheetId="2" r:id="rId8"/>'
+        Set-Part $script:book "xl/workbook.xml" ($head + '</sheets><extLst><ext uri="u"><sheet name="Report" sheetId="9" r:id="rId8"/></ext></extLst></workbook>')
+        $before = Get-Parts $script:book
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+        $after = Get-Parts $script:book
+        $after.'xl/worksheets/sheet2.xml' | Should Be $before.'xl/worksheets/sheet2.xml'
+        $after.'xl/worksheets/sheet1.xml' | Should Not Be $before.'xl/worksheets/sheet1.xml'
+
+        Set-Part $script:book "xl/workbook.xml" ($head + '<sheet name="Report" sheetId="3" r:id="rId8"/></sheets></workbook>')
+        $h = (Get-FileHash $script:book).Hash
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A3", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 2
+        (Get-FileHash $script:book).Hash | Should Be $h
+    }
+
+    It "rewrites only the dimension ref attribute, not other attribute values that mention ref" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><dimension x14:note="ref=''A1''" ref = ''A1:B3''/><sheetData/></worksheet>')
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "D5", "--value", "T") | Out-Null
+        (Get-Sheet $script:book).Contains('<dimension x14:note="ref=''A1''" ref = ''A1:D5''/>') | Should Be $true
+    }
+
+    It "refuses a cell inside an array-formula or data-table range" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        foreach ($f in '<f t="array" ref="A2:B3">1</f>', '<f t="dataTable" ref="A2:B3" dt2D="1"/>', '<f t="array">1</f>') {
+            Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData><row r="2"><c r="A2">' + $f + '<v>1</v></c><c r="B2"/></row></sheetData></worksheet>')
+            $h = (Get-FileHash $script:book).Hash
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B2", "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+            (Get-FileHash $script:book).Hash | Should Be $h
+        }
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData><row r="2"><c r="A2"><f t="array" ref="A2:B3">1</f><v>1</v></c></row></sheetData></worksheet>')
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "D2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+    }
+
+    It "refuses a workbook with duplicate ZIP part names" {
+        & python -W ignore -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'a');z.writestr('xl/styles.xml',b'<other/>');z.close()" $script:book
+        $h = (Get-FileHash $script:book).Hash
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 2
+        (Get-FileHash $script:book).Hash | Should Be $h
     }
 
     It "preserves the ZIP archive comment" {

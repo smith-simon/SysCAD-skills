@@ -34,13 +34,26 @@ def open_tag(name):
     return r"<%s%s\s*/?>" % (name, ATTRS)
 
 
-def attrs(tag):
-    found = {}
-    for m in re.finditer(r"\s([\w:.\-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.sub(r"^<[\w:.\-]+", "", tag)):
-        if m.group(1) in found:
+def attr_matches(tag):
+    """Attribute matches of one start tag, with offsets into `tag`; a duplicate attribute is refused."""
+    off = re.match(r"<[\w:.\-]+", tag).end()
+    seen = set()
+    for m in re.finditer(r"\s([\w:.\-]+)\s*=\s*(\"([^\"]*)\"|'([^']*)')", tag[off:]):
+        if m.group(1) in seen:
             raise Refused(f"duplicate attribute '{m.group(1)}'")
-        found[m.group(1)] = m.group(2) if m.group(2) is not None else m.group(3)
-    return found
+        seen.add(m.group(1))
+        yield m, off
+
+
+def attrs(tag):
+    return {m.group(1): m.group(3) if m.group(3) is not None else m.group(4) for m, _ in attr_matches(tag)}
+
+
+def set_attr(tag, name, value):
+    for m, off in attr_matches(tag):
+        if m.group(1) == name:
+            return tag[: off + m.start(2) + 1] + value + tag[off + m.end(2) - 1:]
+    raise Refused(f"attribute '{name}' not found")
 
 
 def attr(tag, name):
@@ -85,22 +98,27 @@ def children(masked, pattern, what):
 def sheet_part(z, sheet):
     wb = mask(z.read("xl/workbook.xml").decode("utf-8"))
     rels = mask(z.read("xl/_rels/workbook.xml.rels").decode("utf-8"))
-    match = None
-    for m in re.finditer(open_tag("sheet"), wb):
+    lists = re.findall(r"<sheets\s*>.*?</sheets>", wb, re.S)
+    if len(lists) != 1 or len(re.findall(r"<sheets(?![\w:.\-])", wb)) != 1:
+        raise Refused("workbook sheet list not in a recognised form")
+    ids = []
+    for m in re.finditer(open_tag("sheet"), lists[0]):
         a = attrs(m.group(0))
-        name = unescape(a.get("name", ""), {"&quot;": '"', "&apos;": "'"})
-        if "r:id" in a and name == sheet:
-            match = a["r:id"]
-    if match is None:
+        if unescape(a.get("name", ""), {"&quot;": '"', "&apos;": "'"}) == sheet:
+            ids.append(a.get("r:id"))
+    if len(ids) > 1:
+        raise Refused(f"sheet name '{sheet}' is ambiguous")
+    if not ids or ids[0] is None:
         raise Refused(f"sheet '{sheet}' not found")
+    parts = []
     for m in re.finditer(open_tag("Relationship"), rels):
         a = attrs(m.group(0))
-        if a.get("Id") == match:
+        if a.get("Id") == ids[0]:
             target = a.get("Target", "")
-            part = target[1:] if target.startswith("/") else posixpath.normpath("xl/" + target)
-            if part in z.namelist():
-                return part
-    raise Refused(f"worksheet part for '{sheet}' not found")
+            parts.append(target[1:] if target.startswith("/") else posixpath.normpath("xl/" + target))
+    if len(parts) != 1 or parts[0] not in z.namelist():
+        raise Refused(f"worksheet part for '{sheet}' not found or ambiguous")
+    return parts[0]
 
 
 def start_tags(masked, name):
@@ -123,7 +141,7 @@ def edit_sheet(xml, cell, value):
         return '<c r="%s"%s' % (cell, inline)
 
     m = mask(xml)
-    if re.search(r"<[\w.\-]+:(?:sheetData|row|c|mergeCell|dimension)(?![\w:.\-])", m):
+    if re.search(r"<[\w.\-]+:(?:sheetData|row|c|f|mergeCell|dimension)(?![\w:.\-])", m):
         raise Refused("namespace-prefixed worksheet elements are not supported")
     sds = list(re.finditer(r"<sheetData\s*/>|<sheetData\s*>.*?</sheetData>", m, re.S))
     if len(sds) != 1 or len(re.findall(r"<sheetData(?![\w:.\-])", m)) != 1:
@@ -141,6 +159,12 @@ def edit_sheet(xml, cell, value):
     end = sd.end() if self_closed else sd.end() - len("</sheetData>")
     body, mbody = xml[start:end], m[start:end]
     rows = children(mbody, r"<row%s\s*/>|<row%s\s*>.*?</row>" % (ATTRS, ATTRS), "worksheet rows")
+
+    for f in start_tags(mbody, "f"):
+        if attr(f.group(0), "t") in ("array", "dataTable"):
+            c1, r1, c2, r2 = parse_ref(attr(f.group(0), "ref"))
+            if c1 <= col <= c2 and r1 <= row_no <= r2:
+                raise Refused(f"cell {cell} is inside an array or data-table formula range")
 
     new_body = body + '<row r="%d">%s</row>' % (row_no, new_cell())
     for rm in rows:
@@ -161,8 +185,7 @@ def edit_sheet(xml, cell, value):
         if not (c1 <= col <= c2 and r1 <= row_no <= r2):
             c1, r1, c2, r2 = min(c1, col), min(r1, row_no), max(c2, col), max(r2, row_no)
             ref = f"{col_name(c1)}{r1}:{col_name(c2)}{r2}"
-            tag = re.sub(r"((?<![\w:])ref\s*=\s*)([\"'])[^\"'<]*\2", lambda t: t.group(1) + t.group(2) + ref + t.group(2),
-                         xml[dims[0].start():dims[0].end()])
+            tag = set_attr(xml[dims[0].start():dims[0].end()], "ref", ref)
             out = out[: dims[0].start()] + tag + out[dims[0].end():]
     return out
 
@@ -219,6 +242,8 @@ def run(args):
         raise Refused("not an Open XML workbook (binary or encrypted formats cannot be edited without loss)")
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
+        if len(set(names)) != len(names):
+            raise Refused("workbook has duplicate ZIP part names")
         if any(n.startswith("_xmlsignatures/") for n in names):
             raise Refused("workbook is digitally signed; editing would invalidate the signature")
         part = sheet_part(z, args.sheet)
