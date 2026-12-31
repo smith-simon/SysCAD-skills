@@ -20,15 +20,15 @@ reference. For a requested flowsheet change, give the user numbered instructions
 using [construction and handoff](../../knowledge/project/construction-and-handoff.md);
 the user performs the construction.
 
-When a workspace project uses `ModelData.db3`, use the read-only inspection
-script at `scripts/Inspect-ModelDatabase.py`. Pass `--database <path>` for a
-known database or `--workspace <path>` for project discovery. In project
+When inspecting saved units in a project using `ModelData.db3`, use the read-only
+inspection script at `scripts/Inspect-ModelDatabase.py`. Pass `--database <path>`
+for a known database or `--workspace <path>` for project discovery. In project
 discovery, ask the user to choose if more than one `.spf` folder is found.
 The script does not cache results and refuses write SQL.
 
 Read only the relevant references:
 
-- Project selection, CFG and file roles: [project files](../../knowledge/project/files-and-configuration.md).
+- Project selection, saved mode, build, Cfg and file roles: [project files](../../knowledge/project/files-and-configuration.md).
 - Saved revisions, units and connections: [database and inspection](../../knowledge/project/database-and-inspection.md).
 - Species and reaction files: [species](../../knowledge/chemistry/species.md) and [reactions](../../knowledge/chemistry/reactions.md).
 - Tag names and exports: [tags and units](../../knowledge/pgm/tags-and-units.md) and [tag exchange](../../knowledge/automation/tag-exchange.md).
