@@ -95,12 +95,19 @@ line endings (the packaged examples use CRLF) untouched, and diff against the
 original to confirm one changed line. Report the old and new value as written,
 including the extent method.
 
-On build 139.37100, whether SysCAD overwrites an externally edited `.rct` on
-project save or close was not tested, and `.rct` load or reload of an edit is
-unverified: every packaged example with reactions has `HeatCalculations=On`, so
-it needs an Energy Balance licence the test seat lacks. Do not claim the edit
-is safe. Warn if the project may be open, and have the user reload or reopen
-to apply it.
+On build 139.37100, in a disposable copy of the Demand Example whose copied
+`Project.spj` was set to `HeatCalculations=Off` (the seat lacks Energy Balance;
+the installed example has it On), the unedited copy loaded with error count 0
+and 2 warnings. After the `Extent` of the single reaction in `desuperheat.rct`
+changed from 1 to 0.5 (one line differs), the project loaded with error count 0
+and the same 2 warnings. A misspelled species in that file gave
+`Reaction Load failed` on the three linked RBs (error count 9), so a load error would show.
+The applied extent was not read back, so this shows the edited file parses and
+loads, not that 0.5 is in effect. Editing the file externally while the project
+was open, then switching without saving, retained the edit byte-for-byte.
+Whether SysCAD overwrites an externally edited `.rct` on a project save was not tested.
+Do not claim the edit is safe; warn if the project may be open, and have
+the user reload or reopen to apply it.
 
 ### Safe Change And Validation
 

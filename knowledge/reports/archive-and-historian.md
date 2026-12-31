@@ -40,9 +40,11 @@ misspelled tag raised error count 1, so the counter does detect a bad
 `.sac` field. That is a project load, not a reload from Project Settings, which
 was not tested. After the `.sac` was edited externally while the project was
 open, switching to another project without saving retained the edit
-byte-for-byte. Whether SysCAD overwrites the `.sac` on a project save was not tested (a
-save needs separate approval); warn rather than call the edit safe. Have the user
-check the messages after loading.
+byte-for-byte. One project save with the `.sac` edited externally while open
+also retained the edit (hash unchanged), so on this build neither switching nor
+a save overwrote it. That tests one edit to one field title and one save, not
+every `.sac` setting or in-app archive edit. Still warn that SysCAD may
+overwrite external edits, and have the user check the messages after loading.
 
 Verify enabled tables, output paths, period/trigger, units, significant digits,
 first-point policy and clearing/retention settings. A table with neither a
