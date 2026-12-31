@@ -653,11 +653,88 @@ class ProcessIdentityTests(unittest.TestCase):
             self.assertNotIn("tags", r, tail)
 
     def test_accepted_race_applies_only_to_read_only_report_commands(self):
-        for line in ('SetTag(Feed.Qm (t/h), 5)', 'Solve()', 'SaveProject()', 'SolveUntilTime(10)'):
+        # dispatch_script is the only dispatch point: state-changing commands never reach the sender
+        for line in ('SetTag(Feed.Qm (t/h), 5)', 'SetTags(a.csv)', 'Solve()', 'SolveUntilTime(10)',
+                     'SolveUntilCount(1)', 'SaveScenario(new.scn)', 'ProcessSetTags(a.xlsx)',
+                     'SaveProject()', 'RestartHistorian()', 'LoadScenario(a.scn)'):
             b = FakeBoundary()
             with self.assertRaises(lc.Refused, msg=line):
-                lc.dispatch_read_only_script(b, INSTANCE, tempfile.gettempdir(), [line])
+                lc.dispatch_script(b, INSTANCE, tempfile.gettempdir(), [line])
             self.assertEqual(b.dispatched, [])
+
+
+class AssessScriptTests(unittest.TestCase):
+    """Classification before any dispatch (#37). Pure: no boundary is involved."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def assess(self, lines, mode="ProBal"):
+        return lc.assess_script(lines, mode)
+
+    def test_refused_commands_are_refused_whatever_else_is_in_the_script(self):
+        for cmd in ("LoadProject(x.spf)", "CloseProject()", "Exit()", "ExecuteMacro(m)", "StartSolve()",
+                    "StopSolve()", "WaitTime(5)", "Bogus()"):
+            r = self.assess(["SetTag(A.B (t/h), 1)", cmd])
+            self.assertEqual(r["status"], "refused", cmd)
+            self.assertIn(cmd.split("(")[0].lower(), r["reason"].lower())
+
+    def test_dynamic_refuses_solve_and_probal_allows_it(self):
+        self.assertEqual(self.assess(["Solve()"], "Dynamic")["status"], "refused")
+        self.assertEqual(self.assess(["Solve()"], "ProBal")["status"], "blocked")
+        self.assertEqual(self.assess(["Solve()"], "Unknown")["status"], "refused")
+
+    def test_state_changing_scripts_are_blocked_not_dispatchable(self):
+        for lines in (["SetTag(A.B (t/h), 1)"], ["SetTags(a.csv)"], ["SolveUntilTime(60)"],
+                      ["SaveScenario(%s)" % os.path.join("{tmp}", "new.scn")]):
+            lines = [l.replace("{tmp}", self.tmp.name) for l in lines]
+            r = self.assess(lines, "Dynamic")
+            self.assertEqual(r["status"], "blocked", lines)
+            self.assertIn("--sendrequired", r["reason"])
+
+    def test_read_only_script_is_not_blocked(self):
+        out = os.path.join(self.tmp.name, "o.csv")
+        r = self.assess([f'ReportTags(TagList, "t.csv", "{out}")', f'ReportConditions("{out}.c")'])
+        self.assertEqual(r["status"], "read-only")
+
+    def test_report_to_an_existing_file_is_refused(self):
+        existing = os.path.join(self.tmp.name, "old.csv")
+        open(existing, "w").close()
+        for line in (f'ReportTags(TagList, "t.csv", "{existing}")', f'ReportConditions("{existing}")'):
+            self.assertEqual(self.assess([line])["status"], "refused", line)
+
+    def test_asked_every_time_commands_carry_their_warnings(self):
+        existing = os.path.join(self.tmp.name, "old.scn")
+        open(existing, "w").close()
+        cases = {"SaveProject()": "no backup", "RestartHistorian()": "ask",
+                 "LoadScenario(a.scn)": "ask", f'SaveScenario("{existing}")': "overwrit"}
+        for line, text in cases.items():
+            r = self.assess([line])
+            self.assertEqual(r["status"], "blocked", line)
+            self.assertIn(line.split("(")[0], [a["command"] for a in r["asked_every_time"]])
+            self.assertIn(text, " ".join(a["warning"] for a in r["asked_every_time"]).lower())
+        self.assertIn("prune", " ".join(a["warning"] for a in self.assess(["SaveProject()"])["asked_every_time"]))
+
+    def test_new_scenario_file_is_covered_not_asked(self):
+        r = self.assess([f'SaveScenario("{os.path.join(self.tmp.name, "new.scn")}")'])
+        self.assertEqual(r["asked_every_time"], [])
+
+    def test_restore_warning_and_dynamic_inventory_warning(self):
+        r = self.assess(["SetTag(A.B (t/h), 1)", "SolveUntilTime(60)"], "Dynamic")
+        text = " ".join(r["warnings"]).lower()
+        self.assertIn("restoring", text)
+        self.assertIn("inventories", text)
+
+    def test_check_script_command_reports_without_touching_syscad(self):
+        script = os.path.join(self.tmp.name, "a.ssc")
+        with open(script, "w") as f:
+            f.write("SetTag(A.B (t/h), 1)\nSolve()\n")
+        out = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "live_control.py"),
+                              "check-script", "--mode", "ProBal", "--script", script],
+                             capture_output=True, text=True)
+        self.assertEqual(json.loads(out.stdout)["status"], "blocked")
+        self.assertNotEqual(out.returncode, 0)
 
 
 
