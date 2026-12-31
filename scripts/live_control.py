@@ -1,6 +1,7 @@
 """Read live SysCAD tags through command scripts, behind the Live authorization rules.
 
 Usage:
+  python live_control.py check-script --mode ProBal|Dynamic --script file.ssc   (never dispatches)
   python live_control.py report-tags --live-authorized auth.json --copilot-session ID
       --project <.spf folder or Project.spj> --run-dir <new empty dir>
       --tags "Tag A (units)" "Tag B (units)" [--timeout 120]
@@ -160,30 +161,98 @@ class SysCADBoundary:
         return wait_for_closed_file(path, timeout)
 
 
-def dispatch_script(boundary, instance, run_dir, lines):
-    """Check every command, then dispatch one script. Nothing is dispatched if any line is refused."""
-    for line in lines:
-        check_command(line)
-    path = os.path.join(os.path.abspath(run_dir), f"script-{uuid.uuid4().hex}.ssc")
-    with open(path, "w", newline="") as f:
-        f.write("\n".join(lines) + "\n")
-    boundary.dispatch(instance["exe"], path)
-
-
 READ_ONLY = {"reporttags", "reportconditions"}
 
+STATE_BLOCKED = ("state-changing commands are not dispatched: the documented --sendrequired cannot be bound "
+                 "to the authorized SysCAD process, and the accepted restart race covers only read-only "
+                 "ReportTags/ReportConditions")
 
-def dispatch_read_only_script(boundary, instance, run_dir, lines):
-    """The only dispatch path used by report_tags. The user accepted the SysCAD-restart race
-    (a script reaching an unauthorized instance) for read-only reports only; every other command,
-    including SetTag(s), Solve and SaveProject, is refused here and never takes this path."""
+
+def dispatch_script(boundary, instance, run_dir, lines):
+    """The only dispatch path. Every line is checked first and nothing is dispatched if any is refused.
+
+    The user accepted the SysCAD-restart race (a script reaching an unauthorized instance) for
+    read-only reports only, so every other command, including SetTag(s), Solve and SaveProject,
+    is refused here.
+    """
     for line in lines:
         check_command(line)
         m = re.match(r"\s*([A-Za-z_]\w*)\(", line)
         if m and m.group(1).lower() not in READ_ONLY:
             raise Refused(f"{m.group(1)} is not a read-only report command; the accepted restart "
                           "race does not cover it")
-    dispatch_script(boundary, instance, run_dir, lines)
+    path = os.path.join(os.path.abspath(run_dir), f"script-{uuid.uuid4().hex}.ssc")
+    with open(path, "w", newline="") as f:
+        f.write("\n".join(lines) + "\n")
+    boundary.dispatch(instance["exe"], path)
+
+
+def _command_args(line):
+    inner = line.strip()
+    inner = inner[inner.index("(") + 1:]
+    depth, quoted = 1, False
+    for i, c in enumerate(inner):
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and c == "(":
+            depth += 1
+        elif not quoted and c == ")":
+            depth -= 1
+            if depth == 0:
+                inner = inner[:i]
+                break
+    return [a.strip().strip('"') for a in next(csv.reader([inner], skipinitialspace=True), [])]
+
+
+def assess_script(lines, mode):
+    """Classify a script before any dispatch. Never dispatches and never touches SysCAD.
+
+    Returns status refused (not allowed), blocked (allowed by spec #1 but not dispatchable under
+    the unresolved binding blocker) or read-only (only report commands, to new files).
+    """
+    mode = (mode or "").strip().lower()
+    if mode not in ("probal", "dynamic"):
+        return {"status": "refused", "reason": "project mode must be ProBal or Dynamic"}
+    asked, warnings, state_changing = [], [], False
+    for line in lines:
+        try:
+            check_command(line)  # raises Refused for anything not covered
+        except Refused as e:
+            if not re.match(r"\w+ must be approved", str(e)):  # asked-every-time commands are classified below
+                return {"status": "refused", "reason": str(e)}
+    for line in lines:
+        m = re.match(r"\s*([A-Za-z_]\w*)\(", line)
+        if not m:
+            continue
+        name, args = m.group(1).lower(), _command_args(line)
+        if name == "solve" and mode == "dynamic":
+            return {"status": "refused", "reason": "Solve() may never stop on a Dynamic project; "
+                                                   "use SolveUntilTime or SolveUntilCount"}
+        if name in READ_ONLY:
+            target = args[2] if name == "reporttags" and len(args) > 2 else (args[0] if args else "")
+            if os.path.exists(target):
+                return {"status": "refused", "reason": f"{m.group(1)} would write to an existing file: {target}"}
+            continue
+        state_changing = True
+        if name in ("settag", "settags", "processsettags"):
+            warnings.append("restoring values may not undo an action (buttons, reset-all, ownership "
+                            "switches and PGM/PID overrides can act on the change)")
+        elif name in ("solveuntiltime", "solveuntilcount") or (name == "solve" and mode == "dynamic"):
+            warnings.append("bounded Dynamic runs can overshoot; restoring inputs does not restore "
+                            "simulation time or inventories")
+        elif name == "saveproject":
+            asked.append({"command": "SaveProject", "warning": "no backup is made, and a save can prune "
+                                                              "old database revisions"})
+        elif name == "restarthistorian":
+            asked.append({"command": "RestartHistorian", "warning": "asked every time"})
+        elif name == "loadscenario":
+            asked.append({"command": "LoadScenario", "warning": "asked every time"})
+        elif name == "savescenario" and args and os.path.exists(args[0]):
+            asked.append({"command": "SaveScenario", "warning": "would overwrite an existing file; asked every time"})
+    if not state_changing:
+        return {"status": "read-only"}
+    return {"status": "blocked", "reason": STATE_BLOCKED, "asked_every_time": asked,
+            "warnings": list(dict.fromkeys(warnings))}
 
 
 def _report_script(run_dir, tags):
@@ -350,7 +419,7 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
         if not _same_instance(boundary, instance):
             raise Refused("the authorized SysCAD process is no longer the only running instance; "
                           "nothing dispatched")
-        dispatch_read_only_script(boundary, instance, run_dir, lines)
+        dispatch_script(boundary, instance, run_dir, lines)
     except Refused:
         os.remove(lock)  # nothing was dispatched
         raise
@@ -561,7 +630,16 @@ def main(argv=None):
     c.add_argument("--live-authorized")
     c.add_argument("--copilot-session", required=True)
     c.add_argument("--user-verified-idle", required=True, help="what the user checked")
+    k = sub.add_parser("check-script", help="classify a command script; never dispatches or contacts SysCAD")
+    k.add_argument("--mode", required=True, help="ProBal or Dynamic (PrjSolverMode in Project.spj)")
+    k.add_argument("--script", required=True)
     a = ap.parse_args(argv)
+
+    if a.command == "check-script":
+        with open(a.script) as f:
+            r = assess_script(f.read().splitlines(), a.mode)
+        print(json.dumps(r, indent=2))
+        return 0 if r["status"] == "read-only" else 1
 
     auth = None
     if a.live_authorized:
