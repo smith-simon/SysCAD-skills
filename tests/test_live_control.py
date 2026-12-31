@@ -316,6 +316,83 @@ class OneScriptAtATimeTests(unittest.TestCase):
         self.assertEqual(r["status"], "ok")
 
 
+class LockNamespaceAndOwnerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+
+    def test_every_production_invocation_uses_the_same_lock_namespace(self):
+        code = "import sys; sys.path.insert(0, r'%s')\nimport live_control as lc; print(lc.default_state_dir())" % (
+            os.path.join(REPO, "scripts"))
+        seen = set()
+        for i in range(2):
+            env = dict(os.environ, LOCALAPPDATA=os.path.join(self.tmp.name, f"la{i}"),
+                       TEMP=os.path.join(self.tmp.name, f"t{i}"), USERPROFILE=os.path.join(self.tmp.name, f"u{i}"))
+            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                                 cwd=self.tmp.name)
+            seen.add(out.stdout.strip())
+        self.assertEqual(len(seen), 1, seen)
+
+    def test_cli_has_no_way_to_choose_another_state_dir(self):
+        for cmd in (["report-tags", "--copilot-session", "c", "--project", "p", "--run-dir", "r",
+                     "--tags", "A"], ["clear-block", "--copilot-session", "c", "--user-verified-idle", "x"]):
+            with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
+                lc.main(cmd + ["--state-dir", self.tmp.name])
+
+    def hold_owner_in_other_process(self):
+        lock = lc._lock_path(self.state, INSTANCE)
+        code = ("import sys; sys.path.insert(0, r'%s')\nimport live_control as lc\n"
+                "o = lc._Owner(r'%s'); lc._acquire(r'%s', {'copilot_session': 'other'})\n"
+                "print('held', flush=True); sys.stdin.readline()\n") % (
+            os.path.join(REPO, "scripts"), lock, lock)
+        proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True)
+        self.assertEqual(proc.stdout.readline().strip(), "held")
+        self.addCleanup(lambda: (proc.stdin.close(), proc.wait()))
+        return lock, proc
+
+    def test_clear_block_refuses_while_another_process_owns_the_script(self):
+        lock, proc = self.hold_owner_in_other_process()
+        r = lc.clear_block(FakeBoundary(), GOOD_AUTH, "cs1", self.state, "user looked, idle")
+        self.assertEqual(r["status"], "refused")
+        self.assertTrue(os.path.exists(lock))
+        later = FakeBoundary()
+        r = lc.report_tags(later, ["A (t/h)"], run_dir=tempfile.mkdtemp(dir=self.tmp.name),
+                           workspace_project=PROJECT, authorization=GOOD_AUTH, copilot_session="cs1",
+                           timeout=1, state_dir=self.state)
+        self.assertEqual(r["status"], "blocked")
+        self.assertEqual(later.dispatched, [])
+
+    def test_clear_block_works_once_the_owner_process_is_gone(self):
+        lock, proc = self.hold_owner_in_other_process()
+        proc.stdin.close()
+        proc.wait()
+        r = lc.clear_block(FakeBoundary(), GOOD_AUTH, "cs1", self.state, "user looked, idle")
+        self.assertEqual(r["status"], "cleared")
+
+    def test_clear_block_refuses_during_an_in_process_dispatch(self):
+        results = []
+
+        class Clearing(FakeBoundary):
+            def dispatch(boundary, exe, script_path):
+                results.append(lc.clear_block(FakeBoundary(), GOOD_AUTH, "cs1", self.state, "claimed idle"))
+                super().dispatch(exe, script_path)
+        r = lc.report_tags(Clearing(values={"A (t/h)": "1"}), ["A (t/h)"],
+                           run_dir=tempfile.mkdtemp(dir=self.tmp.name), workspace_project=PROJECT,
+                           authorization=GOOD_AUTH, copilot_session="cs1", timeout=1, state_dir=self.state)
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(results[0]["status"], "refused")
+
+    def test_owner_taken_before_the_lock_file_so_clear_cannot_race_in(self):
+        lock = lc._lock_path(self.state, INSTANCE)
+        owner = lc._Owner(lock)
+        self.addCleanup(owner.release)
+        self.assertFalse(os.path.exists(lock))
+        r = lc.clear_block(FakeBoundary(), GOOD_AUTH, "cs1", self.state, "idle")
+        self.assertEqual(r["status"], "refused")
+
+
 class WaitForClosedFileTests(unittest.TestCase):
     def test_file_is_complete_only_when_no_writer_has_it_open(self):
         with tempfile.TemporaryDirectory() as d:

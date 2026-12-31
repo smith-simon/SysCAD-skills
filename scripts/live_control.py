@@ -227,6 +227,31 @@ def _write_lock(path, info):
         json.dump(info, f)
 
 
+class _Owner:
+    """Held for as long as a helper process is dispatching or waiting on a script.
+
+    An OS byte-range lock on a sidecar file: it is released by the OS if the process dies, and it
+    is what `clear_block` tests, so a block can never be cleared under an active owner.
+    """
+
+    def __init__(self, lock_path):
+        os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+        self.fd = os.open(lock_path + ".owner", os.O_CREAT | os.O_RDWR)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self.fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(self.fd)
+            raise Blocked(_read_lock(lock_path) if os.path.exists(lock_path) else {"state": "running"})
+
+    def release(self):
+        os.close(self.fd)  # closing the handle drops the OS lock
+
+
 def _acquire(path, info):
     """Atomically claim the SysCAD instance (O_EXCL), shared by every helper process using this
     state dir. Any existing lock blocks: a script may still be running or its outcome is unknown."""
@@ -246,6 +271,14 @@ def _read_tags(boundary, instance, run_dir, tags, timeout, state_dir, copilot_se
     a timeout, failure or interruption leaves it blocked until a person verifies SysCAD is idle.
     """
     lock = _lock_path(state_dir, instance)
+    owner = _Owner(lock)  # taken before the lock file exists, so clear_block cannot slip in between
+    try:
+        return _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session)
+    finally:
+        owner.release()
+
+
+def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session):
     _acquire(lock, {"copilot_session": copilot_session, "helper_pid": os.getpid(), "tags": tags[:5],
                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
@@ -310,11 +343,20 @@ def clear_block(boundary, authorization, copilot_session, state_dir, verified_id
         return {"status": "refused", "reason": "clearing needs the user's stated verification that "
                                                "SysCAD is idle and no script is running"}
     lock = _lock_path(state_dir, inst)
-    if not os.path.exists(lock):
-        return {"status": "nothing-to-clear"}
-    previous = _read_lock(lock)
-    os.remove(lock)
-    return {"status": "cleared", "previous": previous, "verified_idle": verified_idle}
+    try:
+        owner = _Owner(lock)
+    except Blocked as e:
+        return {"status": "refused", "lock": e.info,
+                "reason": "a helper is still dispatching or waiting on a script; "
+                          "user verification cannot override an active owner"}
+    try:
+        if not os.path.exists(lock):
+            return {"status": "nothing-to-clear"}
+        previous = _read_lock(lock)
+        os.remove(lock)
+        return {"status": "cleared", "previous": previous, "verified_idle": verified_idle}
+    finally:
+        owner.release()
 
 
 def report_tags(boundary, tags, run_dir, workspace_project, authorization, copilot_session,
@@ -372,7 +414,13 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
 
 
 def default_state_dir():
-    return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "syscad-skills", "live-state")
+    """The one lock namespace for every production invocation on this machine.
+
+    Deliberately not configurable from the CLI or per-user variables (LOCALAPPDATA, TEMP, cwd): a
+    different directory would be a different lock and permit simultaneous dispatch. `state_dir`
+    arguments on the functions exist only so tests can stay out of this directory.
+    """
+    return os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "syscad-skills", "live-state")
 
 
 def main(argv=None):
@@ -386,12 +434,10 @@ def main(argv=None):
     p.add_argument("--tags", nargs="+", required=True)
     p.add_argument("--timeout", type=float, default=120, help="seconds to wait for each script's marker")
     p.add_argument("--dispatch-timeout", type=float, default=30, help="seconds to wait for the sender to return")
-    p.add_argument("--state-dir", default=default_state_dir(), help="shared lock directory (all sessions)")
     c = sub.add_parser("clear-block", help="after the USER has verified SysCAD is idle; never dispatches")
     c.add_argument("--live-authorized")
     c.add_argument("--copilot-session", required=True)
     c.add_argument("--user-verified-idle", required=True, help="what the user checked")
-    c.add_argument("--state-dir", default=default_state_dir())
     a = ap.parse_args(argv)
 
     auth = None
@@ -399,12 +445,12 @@ def main(argv=None):
         with open(a.live_authorized) as f:
             auth = json.load(f)
     if a.command == "clear-block":
-        r = clear_block(SysCADBoundary(), auth, a.copilot_session, a.state_dir, a.user_verified_idle)
+        r = clear_block(SysCADBoundary(), auth, a.copilot_session, default_state_dir(), a.user_verified_idle)
         print(json.dumps(r, indent=2))
         return 0 if r["status"] in ("cleared", "nothing-to-clear") else 1
     os.makedirs(a.run_dir, exist_ok=True)
     r = report_tags(SysCADBoundary(a.dispatch_timeout), a.tags, a.run_dir, a.project, auth,
-                    a.copilot_session, a.state_dir, a.timeout)
+                    a.copilot_session, default_state_dir(), a.timeout)
     print(json.dumps(r, indent=2))
     return 0 if r["status"] == "ok" else 1
 

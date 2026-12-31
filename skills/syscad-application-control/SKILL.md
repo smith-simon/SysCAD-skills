@@ -42,11 +42,14 @@ it says nothing about convergence). Read its JSON:
 - `blocked`: another script is in progress, or an earlier one is unresolved
   (timeout, failure or interruption). Nothing was dispatched. A timeout does
   not cancel the original script, so never retry. Locks are per SysCAD instance
-  and shared by all helper processes and Copilot sessions. Only after the
+  and shared by all helper processes and Copilot sessions through one fixed
+  machine-wide lock directory (`%PROGRAMDATA%\syscad-skills\live-state`; there is
+  no option to change it, and a different directory would defeat the lock). Only after the
   **user** says they checked SysCAD (no script running, solver idle) may you run
   `python scripts/live_control.py clear-block --live-authorized <auth.json>
   --copilot-session <id> --user-verified-idle "<what they checked>"`, which
-  never dispatches. Never clear it on your own or after a wait.
+  never dispatches. It is `refused` while a helper process is still dispatching
+  or waiting; the user's word never overrides an active owner. Never clear it on your own or after a wait.
 - `project-mismatch`: tell the user the loaded project differs from the
   workspace one; take no further action.
 - `timeout`: the marker never appeared; the script may still be running and the
