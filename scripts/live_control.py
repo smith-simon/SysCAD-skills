@@ -27,6 +27,10 @@ COVERED = {"settag", "settags", "reporttags", "reportconditions", "processsettag
            "generatetagreport", "generatetrendreport", "saveandclosereport", "solve",
            "solveuntiltime", "solveuntilcount", "savescenario"}
 ASKED_EVERY_TIME = {"saveproject", "restarthistorian", "loadscenario"}
+# SysCAD's error text for a bad tag is not documented. Any value that reads as an error is never
+# trusted as a value; the raw text is returned so the user can judge it.
+ERROR_LIKE = re.compile(r"^\s*#|^\s*(error|err|fail|failed|failure|invalid|unknown|not found|unable|exception)\b"
+                        r"|\b(not found|unknown tag|invalid tag|unresolved)\b", re.IGNORECASE)
 
 
 class Refused(Exception):
@@ -84,20 +88,34 @@ def check_command(line):
     raise Refused(f"{name} is not an allowed command")
 
 
-def wait_for_marker(path, timeout, poll=0.5):
-    """True once the final-command marker file exists and can be opened.
+def _closed_exclusively(path):
+    """Windows: an exclusive open (share mode 0) succeeds only when no other handle, including a
+    writer, has the file open. Raises Uncertain where this cannot be checked."""
+    if os.name != "nt":
+        raise Uncertain("cannot verify that the report writer has finished on this platform")
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    handle = k32.CreateFileW(path, 0x80000000, 0, None, 3, 0, None)  # GENERIC_READ, no sharing, OPEN_EXISTING
+    if handle == wintypes.HANDLE(-1).value:
+        return False  # missing, or another handle (a writer) still holds it
+    k32.CloseHandle(handle)
+    return True
 
-    Scripts run their commands in order, so a marker written by the last command shows the
-    earlier ones finished (the #35 completion condition). It says nothing about convergence.
-    File size is not used: a Conditions export may legitimately be empty.
+
+def wait_for_closed_file(path, timeout, poll=0.5):
+    """True once the file exists and no writer has it open; False on timeout.
+
+    An openable or non-empty file is not proof of completion, and an empty file can be complete
+    (a Conditions export may be empty). Raises Uncertain if closure cannot be checked.
     """
     deadline = time.monotonic() + timeout
     while True:
-        try:
-            with open(path, "rb"):
-                return True
-        except OSError:
-            pass
+        if _closed_exclusively(path):
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(poll)
@@ -131,7 +149,7 @@ class SysCADBoundary:
             raise DispatchError(f"sender exited with code {code}")
 
     def wait_for_report(self, path, timeout):
-        return wait_for_marker(path, timeout)
+        return wait_for_closed_file(path, timeout)
 
 
 def dispatch_script(boundary, instance, run_dir, lines):
@@ -193,6 +211,9 @@ def _read_tags(boundary, instance, run_dir, tags, timeout):
         raise Uncertain(f"{e}; the script may or may not be running in SysCAD")
     if not boundary.wait_for_report(marker, timeout):
         return None
+    # The marker shows the last command ran; the tag report must also be closed before it is read.
+    if not boundary.wait_for_report(output, timeout):
+        raise Uncertain("tag report still open or missing after the final marker appeared")
     return _read_report(output)
 
 
@@ -245,7 +266,12 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
     out = {}
     for t in tags:
         v = values.get(t)
-        out[t] = {"status": "ok", "value": v} if v not in (None, "") else {"status": "failed", "value": None}
+        if v in (None, ""):
+            out[t] = {"status": "failed", "value": None}
+        elif ERROR_LIKE.search(v):
+            out[t] = {"status": "failed", "value": None, "error": v}
+        else:
+            out[t] = {"status": "ok", "value": v}
     return result("ok", build=version, loaded_project=loaded, warnings=warnings, tags=out)
 
 

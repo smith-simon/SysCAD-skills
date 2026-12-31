@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import live_control as lc
@@ -136,7 +137,7 @@ class LiveReportTests(unittest.TestCase):
         last = [s.strip().splitlines()[-1] for s in b.dispatched]
         self.assertTrue(all(o.startswith("ReportConditions(") for o in last))
         self.assertEqual(len(set(last)), 4)
-        self.assertEqual(len(b.waited), 4)
+        self.assertEqual(len(b.waited), 8)  # marker and tag report, for each of 4 scripts
 
     def test_timeout_is_reported_and_not_resubmitted(self):
         b = FakeBoundary(complete=False)
@@ -217,13 +218,55 @@ class SysCADBoundaryDispatchTests(unittest.TestCase):
                                                               os.path.join(d, "s.ssc"))
 
 
-class WaitForMarkerTests(unittest.TestCase):
-    def test_marker_must_exist_and_be_readable_size_stability_is_not_used(self):
+class WaitForClosedFileTests(unittest.TestCase):
+    def test_file_is_complete_only_when_no_writer_has_it_open(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "m.csv")
-            self.assertFalse(lc.wait_for_marker(p, timeout=0.2, poll=0.05))
-            open(p, "w").close()  # an empty Conditions export still proves the final command ran
-            self.assertTrue(lc.wait_for_marker(p, timeout=1, poll=0.05))
+            self.assertFalse(lc.wait_for_closed_file(p, timeout=0.2, poll=0.05))  # missing
+            with open(p, "w") as writer:  # still being written, even though empty and openable
+                self.assertFalse(lc.wait_for_closed_file(p, timeout=0.3, poll=0.05))
+                writer.write("Tag,Value\n")
+            self.assertTrue(lc.wait_for_closed_file(p, timeout=1, poll=0.05))
+
+    def test_empty_closed_file_is_complete(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m.csv")
+            open(p, "w").close()
+            self.assertTrue(lc.wait_for_closed_file(p, timeout=1, poll=0.05))
+
+    def test_completion_that_cannot_be_checked_is_uncertain_not_success(self):
+        with unittest.mock.patch.object(lc.os, "name", "posix"):
+            with self.assertRaises(lc.Uncertain):
+                lc.wait_for_closed_file("x", timeout=0.1, poll=0.05)
+
+
+class ReportCompletionTests(unittest.TestCase):
+    def test_report_still_open_after_marker_is_uncertain_not_ok(self):
+        class ReportStillOpen(FakeBoundary):
+            def wait_for_report(self, path, timeout):
+                return "done-" in os.path.basename(path)
+        with tempfile.TemporaryDirectory() as d:
+            r = lc.report_tags(ReportStillOpen(), ["Feed.Qm (t/h)"], run_dir=d, workspace_project=PROJECT,
+                               authorization=GOOD_AUTH, copilot_session="cs1", timeout=1)
+        self.assertEqual(r["status"], "uncertain")
+
+
+class ErrorResponseTests(unittest.TestCase):
+    def test_error_like_values_are_failed_never_ok(self):
+        values = {"A (t/h)": "ERROR: unknown tag", "B (t/h)": "  error", "C (t/h)": "#N/A",
+                  "D (t/h)": "Tag not found", "E (t/h)": "Invalid tag", "F (t/h)": "12.5",
+                  "G (t/h)": "Ready", "H (t/h)": "0"}
+        with tempfile.TemporaryDirectory() as d:
+            r = lc.report_tags(FakeBoundary(values=values), list(values), run_dir=d,
+                               workspace_project=PROJECT, authorization=GOOD_AUTH,
+                               copilot_session="cs1", timeout=1)
+        tags = r["tags"]
+        for t in "ABCDE":
+            self.assertEqual(tags[f"{t} (t/h)"]["status"], "failed", t)
+            self.assertIsNone(tags[f"{t} (t/h)"]["value"])
+        self.assertIn("ERROR: unknown tag", tags["A (t/h)"]["error"])
+        for t in "FGH":
+            self.assertEqual(tags[f"{t} (t/h)"]["status"], "ok", t)
 
 
 if __name__ == "__main__":
