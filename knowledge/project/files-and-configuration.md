@@ -24,7 +24,7 @@ another file.
 | `Project.spj` | Main project file — opened by SysCAD to load the project |
 | Active `*.cfg` | Project basis; may be outside the `.spf` folder |
 | `ModelData.db3` | Revisioned saved model/connection state, not unsaved live values |
-| `Controls/` | PGM controller script files (`.pgm`) |
+| `Controls/` | PGM controller files (`.pgm`) and Model Procedure files (`.mp`) |
 | `Reactions/` | Common location for `.rct` files; inspect actual linked paths |
 | `DocsTagList/` | Common location for `.lst` tag lists |
 | `DocsGraphics/` or `Graphics/` | Flowsheet graphics files (`.scg`, `.dxf`) |
