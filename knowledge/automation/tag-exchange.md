@@ -2,6 +2,16 @@
 
 ## CSV Tag Exchange
 
+### Reading and comparing
+
+`scripts/Read-TagData.py` reads `.lst` tag lists and exports in either layout.
+Where sources disagree beyond display rounding (a value shown to fewer decimals
+is compared at that precision; whole numbers are exact apart from float noise),
+report the disagreement and never merge the values silently. You cannot
+distinguish inputs from calculated values using a list or export alone. A saved
+or exported value may not be the value in effect: PGM, PID, SetTagList and
+demand connections can override it.
+
 TagList is simplest for small explicit input/result contracts. A report
 template has a heading and one full tag per row (the packaged Gold example
 uses the one-column heading `Tag`):
