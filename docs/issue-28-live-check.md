@@ -36,3 +36,26 @@ and the project error count was 3.
 No project was saved, no tag written, no solve run. The slot was released
 with SysCAD on the unmodified Planning copy. Raw files remain in
 `C:\SysCAD-TestRuns\issue-28-202612311537`, not in git.
+
+## Second check: Demand Example fixture
+
+Issue #41 supplied a disposable copy of `Examples\02 Features\Demand Example.spf`
+(`HeatCalculations=Off` in the copied `Project.spj`, reactions
+`desuperheat.rct` and `evap_tracing.rct`). A separate working copy was made;
+the #41 fixture and installation were not touched. Each result below is from a
+`LoadProject` after switching to a different project, because reloading the
+already open project returned a stale clean result.
+
+| Case | Inspector | SysCAD |
+|---|---|---|
+| Unmodified | All species present; none unselected or missing | 0 errors, 0 warnings, no Conditions rows. Agrees. |
+| `desuperheat.rct` uses `CaO(s)` (in the database, not selected in the Cfg) | `notSelectedInCfg: [CaO(s)]`, `notInDatabase: []` | 9 errors, `Reaction Load failed` on the three `*_DESUPERHEATER.RB` units. Agrees that the reaction is rejected. |
+| `desuperheat.rct` uses `ZzNope(s)` (absent from database and Cfg) | `notSelectedInCfg` and `notInDatabase` both list it | Same 9 errors and the same message. |
+
+The inspector's two categories were confirmed as real failure causes, and
+SysCAD does not tell them apart: its message is identical. The earlier #28
+failure on the Dynamic Plant copy stays inconclusive. Hardwired species and
+`SpeciesData.ini` override behaviour and location remain unverified. The edited
+reaction file was restored (hash equal to the installed original). No save,
+tag write or solve; the slot was released with SysCAD on the unmodified
+Planning copy. Raw files: `C:\SysCAD-TestRuns\issue-28b-155409`.
