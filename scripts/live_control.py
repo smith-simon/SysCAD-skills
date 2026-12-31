@@ -32,6 +32,7 @@ ASKED_EVERY_TIME = {"saveproject", "restarthistorian", "loadscenario"}
 # trusted as a value; the raw text is returned so the user can judge it.
 ERROR_LIKE = re.compile(r"^\s*#|^\s*(error|err|fail|failed|failure|invalid|unknown|not found|unable|exception)\b"
                         r"|\b(not found|unknown tag|invalid tag|unresolved)\b", re.IGNORECASE)
+NON_FINITE = re.compile(r"^\s*[-+]?(nan|inf|infinity|1\.#\w+)\s*$", re.IGNORECASE)
 
 
 class Refused(Exception):
@@ -175,6 +176,8 @@ def _report_script(run_dir, tags):
     for t in tags:
         if any(ord(c) < 32 or c in '"\x7f\x85\u2028\u2029' for c in t):
             raise Refused(f"tag name not accepted: {t!r}")
+    if len(set(tags)) != len(tags):
+        raise Refused("duplicate tag names requested; the report would be ambiguous")
     token = uuid.uuid4().hex
     run_dir = os.path.abspath(run_dir)  # SysCAD's working directory is not ours: every path is absolute
     template = os.path.join(run_dir, f"template-{token}.csv")
@@ -189,15 +192,26 @@ def _report_script(run_dir, tags):
     return lines, output, marker
 
 
-def _read_report(path):
+def _read_report(path, expected_tags):
+    """Parse the Tag,Value report strictly: exact header, one two-column row per requested tag,
+    no duplicates, no unrequested tags. Anything else is ambiguous and raises Uncertain."""
     try:
         with open(path, newline="") as f:
             rows = list(csv.reader(f))
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise Uncertain(f"tag report unreadable after the final marker appeared: {e}")
-    if not rows or len(rows[0]) < 2:
-        raise Uncertain("tag report has no recognisable header")
-    return {r[0]: r[1] for r in rows[1:] if len(r) >= 2}
+    if not rows or rows[0] != ["Tag", "Value"]:
+        raise Uncertain(f"tag report header is not Tag,Value: {rows[0] if rows else 'empty file'}")
+    values = {}
+    for r in rows[1:]:
+        if len(r) != 2:
+            raise Uncertain(f"tag report has a malformed row: {r}")
+        if r[0] in values:
+            raise Uncertain(f"tag report lists {r[0]!r} more than once")
+        values[r[0]] = r[1]
+    if set(values) != set(expected_tags) or len(values) != len(expected_tags):
+        raise Uncertain(f"tag report has {len(values)} tags; expected exactly the {len(expected_tags)} requested")
+    return values
 
 
 def _norm_project(p):
@@ -279,6 +293,12 @@ def _read_tags(boundary, instance, run_dir, tags, timeout, state_dir, copilot_se
         owner.release()
 
 
+def _same_instance(boundary, instance):
+    found = boundary.instances()
+    return (len(found) == 1 and found[0]["pid"] == instance["pid"]
+            and found[0]["started"] == instance["started"])
+
+
 def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_session):
     _acquire(lock, {"copilot_session": copilot_session, "helper_pid": os.getpid(), "tags": tags[:5],
                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
@@ -288,6 +308,12 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
 
     try:
         lines, output, marker = _report_script(run_dir, tags)
+        # Re-checked right before dispatch: SysCAD may have restarted since authorization. A restart
+        # in the instant between this check and the sender is unavoidable; the check afterwards
+        # reports it.
+        if not _same_instance(boundary, instance):
+            raise Refused("the authorized SysCAD process is no longer the only running instance; "
+                          "nothing dispatched")
         dispatch_script(boundary, instance, run_dir, lines)
     except Refused:
         os.remove(lock)  # nothing was dispatched
@@ -303,10 +329,14 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
         unresolved("tag report still open or missing after the marker appeared")
         raise Uncertain("tag report still open or missing after the final marker appeared")
     try:
-        values = _read_report(output)
+        values = _read_report(output, tags)
     except Uncertain as e:
         unresolved(str(e))
         raise
+    if not _same_instance(boundary, instance):
+        reason = "the authorized SysCAD process changed while the script ran; the report cannot be trusted"
+        unresolved(reason)
+        raise Uncertain(reason)
     os.remove(lock)
     return values
 
@@ -366,6 +396,8 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         return {"status": status, **kw}
 
     try:
+        if len(set(tags)) != len(tags):
+            raise Refused("duplicate tag names requested; the report would be ambiguous")
         inst, refusal = _authorized_instance(boundary, authorization, copilot_session)
         if refusal:
             return refusal
@@ -375,8 +407,8 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
                               state_dir, copilot_session)
         if identity is None:
             return result("timeout", reason="identity report not complete; not resubmitted")
-        loaded = identity.get("PlantModel.System.PrjFile", "")
-        version = identity.get("PlantModel.System.Version", "")
+        loaded = identity.get("PlantModel.System.PrjFile", "").strip()
+        version = identity.get("PlantModel.System.Version", "").strip()
         if not loaded or not version:
             return result("refused", reason="could not read loaded project and build")
         if _norm_project(loaded) != _norm_project(workspace_project):
@@ -405,8 +437,9 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
     out = {}
     for t in tags:
         v = values.get(t)
-        if v in (None, ""):
-            out[t] = {"status": "failed", "value": None}
+        if v is None or not v.strip() or NON_FINITE.match(v):
+            out[t] = {"status": "failed", "value": None, "error": v} if v and v.strip() else \
+                {"status": "failed", "value": None}
         elif ERROR_LIKE.search(v):
             out[t] = {"status": "failed", "value": None, "error": v}
         else:

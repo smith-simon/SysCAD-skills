@@ -421,6 +421,122 @@ class LockNamespaceAndOwnerTests(unittest.TestCase):
         self.assertEqual(r["status"], "refused")
 
 
+class Rewriting(FakeBoundary):
+    """After the identity read, replaces the tag report with `rows(tags)` under `header`."""
+
+    def __init__(self, rows, header=("Tag", "Value"), **kw):
+        super().__init__(**kw)
+        self.rows, self.header = rows, header
+
+    def dispatch(self, exe, script_path):
+        super().dispatch(exe, script_path)
+        if len(self.dispatched) == 2:
+            first = self.dispatched[1].splitlines()[0]
+            template, output = [p.strip().strip('"') for p in first[first.index("(") + 1:-1].split(",")][1:]
+            with open(template, newline="") as f:
+                tags = [r[0] for r in csv.reader(f)][1:]
+            with open(output, "w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(self.header)
+                w.writerows(self.rows(tags))
+
+
+class ReportContentTests(unittest.TestCase):
+    TAGS = ["A (t/h)", "B (t/h)"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+
+    def call(self, boundary, tags=None):
+        return lc.report_tags(boundary, tags or self.TAGS, run_dir=tempfile.mkdtemp(dir=self.tmp.name),
+                              workspace_project=PROJECT, authorization=GOOD_AUTH, copilot_session="cs1",
+                              timeout=1, state_dir=self.state)
+
+    def test_whitespace_only_and_nan_values_are_failed_but_real_strings_survive(self):
+        values = ["   ", "NaN", "nan", "-1.#IND", "Running", "NaNometer", "-1.5"]
+        for v in values:
+            r = self.call(Rewriting(lambda tags, v=v: [[tags[0], v], [tags[1], "7"]]))
+            self.assertEqual(r["status"], "ok", v)
+            bad = v.strip() == "" or v.lower() == "nan" or v == "-1.#IND"
+            self.assertEqual(r["tags"][self.TAGS[0]]["status"], "failed" if bad else "ok", repr(v))
+            if not bad:
+                self.assertEqual(r["tags"][self.TAGS[0]]["value"], v)
+            self.assertEqual(r["tags"][self.TAGS[1]], {"status": "ok", "value": "7"})
+
+    def test_malformed_ambiguous_reports_are_uncertain_never_ok(self):
+        cases = {
+            "wrong header": Rewriting(lambda t: [[t[0], "1"], [t[1], "2"]], header=("Name", "Val")),
+            "duplicate tag": Rewriting(lambda t: [[t[0], "1"], [t[0], "2"], [t[1], "3"]]),
+            "missing tag": Rewriting(lambda t: [[t[0], "1"]]),
+            "extra tag": Rewriting(lambda t: [[t[0], "1"], [t[1], "2"], ["Other (t/h)", "3"]]),
+            "short row": Rewriting(lambda t: [[t[0], "1"], [t[1]]]),
+            "long row": Rewriting(lambda t: [[t[0], "1"], [t[1], "2", "3"]]),
+        }
+        for name, boundary in cases.items():
+            self.setUp()
+            r = self.call(boundary)
+            self.assertEqual(r["status"], "uncertain", name)
+            self.assertNotIn("tags", r, name)
+
+    def test_duplicate_requested_tags_are_refused_before_dispatch(self):
+        b = FakeBoundary()
+        self.assertEqual(self.call(b, tags=["A (t/h)", "A (t/h)"])["status"], "refused")
+        self.assertEqual(b.dispatched, [])
+
+    def test_whitespace_only_identity_values_are_not_accepted(self):
+        r = self.call(FakeBoundary(project="   "))
+        self.assertEqual(r["status"], "refused")
+
+
+class ProcessIdentityTests(unittest.TestCase):
+    NEW = dict(INSTANCE, pid=11, started="2026-12-31T12:00:00")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+
+    def call(self, boundary):
+        return lc.report_tags(boundary, ["A (t/h)"], run_dir=tempfile.mkdtemp(dir=self.tmp.name),
+                              workspace_project=PROJECT, authorization=GOOD_AUTH, copilot_session="cs1",
+                              timeout=1, state_dir=self.state)
+
+    def test_restart_between_identity_and_tag_reads_never_reaches_the_new_instance(self):
+        class Restarting(FakeBoundary):
+            def instances(self):
+                return [ProcessIdentityTests.NEW] if len(self.dispatched) >= 1 else [INSTANCE]
+        b = Restarting(values={"A (t/h)": "1"})
+        r = self.call(b)
+        self.assertNotEqual(r["status"], "ok")
+        self.assertEqual(len(b.dispatched), 1)  # only the identity read; the tag script never ran
+
+    def test_identity_is_rechecked_immediately_before_each_dispatch(self):
+        class ChangesAtDispatchCheck(FakeBoundary):
+            calls = 0
+
+            def instances(self):
+                ChangesAtDispatchCheck.calls += 1
+                return [INSTANCE] if ChangesAtDispatchCheck.calls == 1 else [ProcessIdentityTests.NEW]
+        b = ChangesAtDispatchCheck()
+        r = self.call(b)
+        self.assertEqual(r["status"], "refused")
+        self.assertEqual(b.dispatched, [])
+        # refused before dispatch, so nothing is left blocked
+        self.assertEqual(self.call(FakeBoundary(values={"A (t/h)": "1"}))["status"], "ok")
+
+    def test_instance_change_during_a_script_is_reported_uncertain_and_blocks(self):
+        class RestartsDuringScript(FakeBoundary):
+            def instances(self):
+                return [ProcessIdentityTests.NEW] if self.dispatched else [INSTANCE]
+        r = self.call(RestartsDuringScript())
+        self.assertEqual(r["status"], "uncertain")
+        later = FakeBoundary()
+        self.assertEqual(self.call(later)["status"], "blocked")
+        self.assertEqual(later.dispatched, [])
+
+
 class RelativeRunDirTests(unittest.TestCase):
     def test_relative_run_dir_still_dispatches_absolute_script_report_and_marker_paths(self):
         paths = []

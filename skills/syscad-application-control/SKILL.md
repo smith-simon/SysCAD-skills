@@ -57,12 +57,22 @@ it says nothing about convergence). Read its JSON:
   instance is now blocked. Report it, do not resubmit or kill SysCAD.
 - `uncertain`: the sender timed out or failed, completion of the report could
   not be established (a file still open, or closure not checkable), or the
-  report could not be read; the script may or may not have run, and the
+  report could not be read or is malformed (a header other than `Tag,Value`,
+  a duplicate, missing or unrequested tag, or a row that is not two columns), or
+  the authorized SysCAD process changed while the script ran; the script may or
+  may not have run, and the
   instance is now blocked. Report it as uncertain, do not resubmit or kill SysCAD.
+- `refused` includes: the authorized SysCAD process (pid and start time) is no
+  longer the only running instance when re-checked immediately before each
+  dispatch, or duplicate tag names were requested. A restart in the instant
+  between that check and the sender cannot be excluded; the check after the
+  script reports it as `uncertain`.
 - `warnings`: pass on an untested-build warning. Below 139.37057 is refused.
-- A tag with status `failed` is blank, missing or returned error-like text
+- A tag with status `failed` is blank or whitespace-only, `NaN`/infinite, or
+  returned error-like text
   (the helper returns the raw text in `error`; SysCAD's error format is
   undocumented, so a heuristic is used). Report it as failed, never as a value.
+  Other strings are returned unchanged.
 
 Every command line is validated (one `Name(...)` per physical line, no control
 or line-separator characters) against the allowed list in spec #1 before
