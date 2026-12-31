@@ -301,6 +301,24 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         $script:exitCode | Should Be 0
     }
 
+    It "decodes attribute values and refuses unordered rows or cells that could hide an occupied cell" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        $cases = @(
+            '<row r="2"><c r="A2"><f t="&#97;rray" ref="A2:B3">1</f></c><c r="B2"/></row>',
+            '<row r="2"><c r="C2"/><c r="B2"><f>1</f><v>1</v></c></row>',
+            '<row r="2"><c r="B2"/><c r="B2"><f>1</f><v>1</v></c></row>',
+            '<row r="3"/><row r="2"><c r="B2"><f>1</f></c></row>',
+            '<row r="2"><c r="B3"/></row>'
+        )
+        foreach ($c in $cases) {
+            Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData>' + $c + '</sheetData></worksheet>')
+            $h = (Get-FileHash $script:book).Hash
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B2", "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+            (Get-FileHash $script:book).Hash | Should Be $h
+        }
+    }
+
     It "refuses a workbook with duplicate ZIP part names" {
         & python -W ignore -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'a');z.writestr('xl/styles.xml',b'<other/>');z.close()" $script:book
         $h = (Get-FileHash $script:book).Hash

@@ -45,8 +45,25 @@ def attr_matches(tag):
         yield m, off
 
 
+def decode(v):
+    """XML-decode an attribute value (named and numeric references) for semantic comparison."""
+    names = {"lt": "<", "gt": ">", "amp": "&", "quot": '"', "apos": "'"}
+
+    def one(m):
+        b = m.group(1)
+        if b[0] == "#":
+            try:
+                return chr(int(b[2:], 16) if b[1] in "xX" else int(b[1:]))
+            except (ValueError, OverflowError):
+                raise Refused("invalid character reference in attribute")
+        if b in names:
+            return names[b]
+        raise Refused(f"unsupported entity &{b}; in attribute")
+    return re.sub(r"&(#[xX][0-9A-Fa-f]+|#\d+|\w+);", one, v)
+
+
 def attrs(tag):
-    return {m.group(1): m.group(3) if m.group(3) is not None else m.group(4) for m, _ in attr_matches(tag)}
+    return {m.group(1): decode(m.group(3) if m.group(3) is not None else m.group(4)) for m, _ in attr_matches(tag)}
 
 
 def set_attr(tag, name, value):
@@ -104,7 +121,7 @@ def sheet_part(z, sheet):
     ids = []
     for m in re.finditer(open_tag("sheet"), lists[0]):
         a = attrs(m.group(0))
-        if unescape(a.get("name", ""), {"&quot;": '"', "&apos;": "'"}) == sheet:
+        if a.get("name", "") == sheet:
             ids.append(a.get("r:id"))
     if len(ids) > 1:
         raise Refused(f"sheet name '{sheet}' is ambiguous")
@@ -167,11 +184,14 @@ def edit_sheet(xml, cell, value):
                 raise Refused(f"cell {cell} is inside an array or data-table formula range")
 
     new_body = body + '<row r="%d">%s</row>' % (row_no, new_cell())
+    prev = 0
     for rm in rows:
         r = attr(re.match(open_tag("row"), mbody[rm.start():]).group(0), "r")
-        if not r or not r.isdigit():
-            raise Refused("row without a row number")
-        n = int(r)
+        if not r or not r.isdigit() or int(r) <= prev:
+            raise Refused("rows are missing a number or are not in strictly ascending order")
+        prev = int(r)
+    for rm in rows:
+        n = int(attr(re.match(open_tag("row"), mbody[rm.start():]).group(0), "r"))
         if n < row_no:
             continue
         if n > row_no:
@@ -197,12 +217,19 @@ def edit_row(row, mrow, cell, new_cell, inline):
     head_end = opening.end()
     inner_end = len(row) - len("</row>")
     minner = mrow[head_end:inner_end]
+    row_no = attr(opening.group(0), "r")
+    cells, prev = [], 0
     for cm in children(minner, r"<c%s\s*/>|<c%s\s*>.*?</c>" % (ATTRS, ATTRS), "row cells"):
         s, e = head_end + cm.start(), head_end + cm.end()
         copen = re.match(open_tag("c"), mrow[s:e]).group(0)
         ref = attr(copen, "r")
-        if ref is None or not re.fullmatch(r"[A-Z]+[1-9]\d*", ref):
-            raise Refused("cell without a recognised reference")
+        if ref is None or not re.fullmatch(r"[A-Z]+[1-9]\d*", ref) or ref.lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ") != row_no:
+            raise Refused("cell without a recognised reference in its row")
+        if col_index(ref) <= prev:
+            raise Refused("cells are not in strictly ascending order")
+        prev = col_index(ref)
+        cells.append((s, e, copen, ref))
+    for s, e, copen, ref in cells:
         if ref == cell:
             if not copen.endswith("/>") or mrow[s:e] != copen or attr(copen, "t") is not None:
                 raise Refused(f"cell {cell} is not empty")
