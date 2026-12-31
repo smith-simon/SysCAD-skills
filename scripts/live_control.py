@@ -213,7 +213,7 @@ def _read_report(path, expected_tags):
     no duplicates, no unrequested tags. Anything else is ambiguous and raises Uncertain."""
     try:
         with open(path, newline="") as f:
-            rows = list(csv.reader(f))
+            rows = list(csv.reader(f, strict=True))
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise Uncertain(f"tag report unreadable after the final marker appeared: {e}")
     if not rows or rows[0] != ["Tag", "Value"]:
@@ -311,7 +311,11 @@ def _read_tags(boundary, instance, run_dir, tags, timeout, state_dir, copilot_se
 
 
 def _same_instance(boundary, instance):
-    found = boundary.instances()
+    """False if the process differs or cannot be discovered (fail closed)."""
+    try:
+        found = boundary.instances()
+    except Exception:
+        return False
     return (len(found) == 1 and found[0]["pid"] == instance["pid"]
             and found[0]["started"] == instance["started"])
 

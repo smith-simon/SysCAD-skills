@@ -606,6 +606,52 @@ class ProcessIdentityTests(unittest.TestCase):
         self.assertEqual(self.call(later)["status"], "blocked")
         self.assertEqual(later.dispatched, [])
 
+    def test_discovery_failure_after_dispatch_is_uncertain_and_keeps_the_block(self):
+        class DiscoveryBreaks(FakeBoundary):
+            def instances(self):
+                if len(self.dispatched) >= 2:
+                    raise OSError("process discovery failed")
+                return [INSTANCE]
+
+            def dispatch(self, exe, script_path):
+                # only the tag script misbehaves; the identity read (first dispatch) is normal
+                second = len(self.dispatched) == 1
+                self.complete, err = (self._c or not second), (self._e if second else None)
+                self.dispatch_error = err
+                super().dispatch(exe, script_path)
+        for kw in ({}, {"complete": False}, {"dispatch_error": lc.DispatchError("exit 1")}):
+            self.setUp()
+            b = DiscoveryBreaks(values={"A (t/h)": "1"})
+            b._c, b._e = kw.get("complete", True), kw.get("dispatch_error")
+            r = self.call(b)
+            self.assertEqual(r["status"], "uncertain", kw)
+            self.assertNotIn("tags", r)
+            self.assertIn("another instance", r["reason"], kw)
+            later = FakeBoundary()
+            self.assertEqual(self.call(later)["status"], "blocked", kw)
+            self.assertEqual(later.dispatched, [])
+
+    def test_truncated_or_malformed_csv_is_uncertain_never_values(self):
+        class Raw(FakeBoundary):
+            def __init__(self, tail, **kw):
+                super().__init__(**kw)
+                self.tail = tail
+
+            def dispatch(self, exe, script_path):
+                super().dispatch(exe, script_path)
+                if len(self.dispatched) == 2:
+                    first = self.dispatched[1].splitlines()[0]
+                    output = [p.strip().strip('"') for p in first[first.index("(") + 1:-1].split(",")][2]
+                    with open(output, newline="") as f:
+                        text = f.read()
+                    with open(output, "w", newline="") as f:
+                        f.write(text.replace("A (t/h),1", self.tail))
+        for tail in ('A (t/h),"42', 'A (t/h),"4"2"'):
+            self.setUp()
+            r = self.call(Raw(tail, values={"A (t/h)": "1"}))
+            self.assertEqual(r["status"], "uncertain", tail)
+            self.assertNotIn("tags", r, tail)
+
     def test_accepted_race_applies_only_to_read_only_report_commands(self):
         for line in ('SetTag(Feed.Qm (t/h), 5)', 'Solve()', 'SaveProject()', 'SolveUntilTime(10)'):
             b = FakeBoundary()
