@@ -308,12 +308,28 @@ class OneScriptAtATimeTests(unittest.TestCase):
         self.clear(boundary=b)
         self.assertEqual(b.dispatched, [])
 
-    def test_new_syscad_instance_is_not_blocked_by_the_old_one(self):
+    def test_an_uncertain_outcome_blocks_a_newly_authorized_replacement_instance(self):
         self.block()
+        new = dict(INSTANCE, pid=11)
+        later = FakeBoundary(instances=[new], values={"Feed.Qm (t/h)": "1"})
+        r = self.call(later, auth=dict(GOOD_AUTH, syscad_pid=11))
+        self.assertEqual(r["status"], "blocked")
+        self.assertEqual(later.dispatched, [])
+
+    def test_a_clean_run_does_not_block_a_later_replacement_instance(self):
+        self.assertEqual(self.call(FakeBoundary(values={"Feed.Qm (t/h)": "1"}))["status"], "ok")
         new = dict(INSTANCE, pid=11)
         r = self.call(FakeBoundary(instances=[new], values={"Feed.Qm (t/h)": "1"}),
                       auth=dict(GOOD_AUTH, syscad_pid=11))
         self.assertEqual(r["status"], "ok")
+
+    def test_clearing_for_the_replacement_instance_needs_verification_and_no_active_owner(self):
+        self.block()
+        new = dict(INSTANCE, pid=11)
+        auth = dict(GOOD_AUTH, syscad_pid=11)
+        b = FakeBoundary(instances=[new])
+        self.assertEqual(lc.clear_block(b, auth, "cs1", self.state, "")["status"], "refused")
+        self.assertEqual(lc.clear_block(b, auth, "cs1", self.state, "user checked idle")["status"], "cleared")
 
 
 class LockNamespaceAndOwnerTests(unittest.TestCase):
@@ -545,6 +561,38 @@ class ProcessIdentityTests(unittest.TestCase):
         self.assertEqual(b.dispatched, [])
         # refused before dispatch, so nothing is left blocked
         self.assertEqual(self.call(FakeBoundary(values={"A (t/h)": "1"}))["status"], "ok")
+
+    def test_changed_supported_build_is_reported_accurately_with_an_untested_warning(self):
+        class Upgrading(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:
+                    self.version = "139.37200"
+                super().dispatch(exe, script_path)
+        r = self.call(Upgrading(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["build"], "139.37200")
+        self.assertTrue(any("139.37200" in w and "untested" in w for w in r["warnings"]), r["warnings"])
+
+    def test_build_that_drops_below_the_minimum_is_refused_with_no_values(self):
+        class Downgrading(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:
+                    self.version = "139.37000"
+                super().dispatch(exe, script_path)
+        r = self.call(Downgrading(values={"A (t/h)": "1"}))
+        self.assertIn(r["status"], ("refused", "needs-authorization"))
+        self.assertNotIn("tags", r)
+
+    def test_identity_is_checked_after_every_attempted_dispatch_even_on_timeout_or_failure(self):
+        class Restarts(FakeBoundary):
+            def instances(self):
+                return [ProcessIdentityTests.NEW] if self.dispatched else [INSTANCE]
+        for kw in ({"complete": False}, {"dispatch_error": lc.DispatchTimeout("slow")},
+                   {"dispatch_error": lc.DispatchError("exit 1")}):
+            self.setUp()
+            r = self.call(Restarts(**kw))
+            self.assertEqual(r["status"], "uncertain", kw)
+            self.assertIn("another instance", r["reason"], kw)
 
     def test_instance_change_during_a_script_is_reported_uncertain_and_blocks(self):
         class RestartsDuringScript(FakeBoundary):

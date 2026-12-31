@@ -240,9 +240,10 @@ def _build(version):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def _lock_path(state_dir, instance):
-    key = hashlib.sha256(f"{instance['pid']}|{instance['started']}".encode()).hexdigest()[:16]
-    return os.path.join(state_dir, f"instance-{key}.lock")
+def _lock_path(state_dir, instance=None):
+    """One machine-wide lock, not per instance: after an uncertain outcome a script may still be
+    running in a SysCAD that has since been replaced, so any replacement instance stays blocked."""
+    return os.path.join(state_dir, "syscad-live.lock")
 
 
 def _read_lock(path):
@@ -319,8 +320,23 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
     _acquire(lock, {"copilot_session": copilot_session, "helper_pid": os.getpid(), "tags": tags[:5],
                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
+    CHANGED = ("the authorized SysCAD process changed after dispatch was attempted; a local report file may "
+               "have been produced by another instance, so do not use it")
+
     def unresolved(reason):
-        _write_lock(lock, {**_read_lock(lock), "state": "uncertain", "reason": reason})
+        """Mark the shared lock uncertain. Identity is re-checked here, so every attempted dispatch
+        (timeout, sender failure, open or unreadable report) gets the post-dispatch check.
+        Returns True if the process changed (or could not be checked)."""
+        try:
+            changed = not _same_instance(boundary, instance)
+        except Exception:
+            changed = True
+        _write_lock(lock, {**_read_lock(lock), "state": "uncertain",
+                           "reason": f"{reason}; {CHANGED}" if changed else reason})
+        return changed
+
+    def uncertain(reason):
+        raise Uncertain(f"{reason}; {CHANGED}" if unresolved(reason) else reason)
 
     try:
         lines, output, marker = _report_script(run_dir, tags)
@@ -335,25 +351,20 @@ def _read_tags_owned(boundary, instance, run_dir, tags, timeout, lock, copilot_s
         os.remove(lock)  # nothing was dispatched
         raise
     except (DispatchTimeout, DispatchError) as e:
-        unresolved(str(e))
-        raise Uncertain(f"{e}; the script may or may not be running in SysCAD")
+        uncertain(f"{e}; the script may or may not be running in SysCAD")
     if not boundary.wait_for_report(marker, timeout):
-        unresolved("final marker never appeared; the script may still be running")
+        if unresolved("final marker never appeared; the script may still be running"):
+            raise Uncertain(f"final marker never appeared; {CHANGED}")
         return None
     # The marker shows the last command ran; the tag report must also be closed before it is read.
     if not boundary.wait_for_report(output, timeout):
-        unresolved("tag report still open or missing after the marker appeared")
-        raise Uncertain("tag report still open or missing after the final marker appeared")
+        uncertain("tag report still open or missing after the final marker appeared")
     try:
         values = _read_report(output, tags)
     except Uncertain as e:
-        unresolved(str(e))
-        raise
+        uncertain(str(e))
     if not _same_instance(boundary, instance):
-        reason = ("the authorized SysCAD process changed while the script ran; the report cannot be trusted. "
-                  "A local report file may have been produced by another instance, so do not use it")
-        unresolved(reason)
-        raise Uncertain(reason)
+        uncertain("the authorized SysCAD process changed while the script ran; the report cannot be trusted")
     os.remove(lock)
     return values
 
@@ -447,12 +458,21 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         values = _read_tags(boundary, inst, run_dir, report_tags_, timeout, state_dir, copilot_session)
         if values is None:
             return result("timeout", reason="tag report not complete; not resubmitted; instance blocked")
-        if (_norm_project(values[identity_tags[0]].strip()) != _norm_project(authorization.get("project", ""))
-                or _build(values[identity_tags[1]].strip()) is None
-                or _build(values[identity_tags[1]].strip()) < MIN_BUILD):
-            return result("needs-authorization", loaded_project=values[identity_tags[0]],
-                          reason="the project or build in the values report differs from the authorized "
+        values_build = values[identity_tags[1]].strip()
+        values_project = values[identity_tags[0]]
+        if _norm_project(values_project.strip()) != _norm_project(authorization.get("project", "")):
+            return result("needs-authorization", loaded_project=values_project,
+                          reason="the project in the values report differs from the authorized "
                                  "one (the project may have been switched); values withheld")
+        # Build metadata comes from the report that produced the values, not the earlier identity read.
+        version = values_build
+        build = _build(version)
+        if build is None or build < MIN_BUILD:
+            return result("refused", build=version, reason="live control requires build 139.37057 or later; "
+                                                           "values withheld")
+        warnings = [] if build == TESTED_BUILD else [
+            f"build {version} is untested; tested on {TESTED_BUILD[0]}.{TESTED_BUILD[1]}"]
+        loaded = values_project.strip()
     except Refused as e:
         return result("refused", reason=str(e))
     except Blocked as e:

@@ -41,8 +41,12 @@ it says nothing about convergence). Read its JSON:
 - `refused` / `needs-authorization`: explain and stop; do not work around it.
 - `blocked`: another script is in progress, or an earlier one is unresolved
   (timeout, failure or interruption). Nothing was dispatched. A timeout does
-  not cancel the original script, so never retry. Locks are per SysCAD instance
-  and shared by all helper processes and Copilot sessions through one fixed
+  not cancel the original script, so never retry. The block is machine-wide, so a
+  replacement SysCAD instance stays blocked after an uncertain outcome. Identity is
+  re-checked after every attempted dispatch, including timeouts and failures; a change
+  is reported as uncertain ("may have been produced by another instance"). A changed
+  supported build is reported as the build read in the same report, with an untested
+  warning. Locks are shared by all helper processes and Copilot sessions through one fixed
   machine-wide lock directory (the Windows ProgramData known folder, `syscad-skills\live-state`;
   not read from any environment variable, no option to change it, and the helper
   refuses if it cannot be resolved or written, because a different directory would defeat the lock). Only after the
