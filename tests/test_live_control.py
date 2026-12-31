@@ -833,5 +833,77 @@ class ErrorResponseTests(unittest.TestCase):
             self.assertEqual(tags[f"{t} (t/h)"]["status"], "ok", t)
 
 
+class SenderExitTests(unittest.TestCase):
+    """A sender that exited non-zero (not timed out) neither proves nor disproves completion:
+    the unique marker and the validated report decide, and the exit code stays visible."""
+
+    class ExitsOne(FakeBoundary):
+        def dispatch(self, exe, script_path):
+            try:
+                super().dispatch(exe, script_path)
+            finally:
+                raise lc.DispatchError("sender exited with code 1", code=1)
+
+    class ExitsOneRewriting(Rewriting):
+        def dispatch(self, exe, script_path):
+            try:
+                super().dispatch(exe, script_path)
+            finally:
+                raise lc.DispatchError("sender exited with code 1", code=1)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+
+    def call(self, boundary):
+        return lc.report_tags(boundary, ["A (t/h)"], run_dir=tempfile.mkdtemp(dir=self.tmp.name),
+                              workspace_project=PROJECT, authorization=GOOD_AUTH, copilot_session="cs1",
+                              timeout=1, state_dir=self.state)
+
+    def test_nonzero_exit_with_marker_and_valid_report_returns_values_and_surfaces_the_exit(self):
+        r = self.call(self.ExitsOne(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["tags"]["A (t/h)"], {"status": "ok", "value": "1"})
+        self.assertEqual(r["sender_exit_codes"], [1, 1])
+        self.assertTrue(any("exit code 1" in w for w in r["warnings"]), r["warnings"])
+        self.assertEqual(self.call(FakeBoundary(values={"A (t/h)": "1"}))["status"], "ok")  # lock released
+
+    def test_nonzero_exit_without_marker_is_uncertain_and_keeps_the_block(self):
+        r = self.call(self.ExitsOne(complete=False))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_malformed_report_is_uncertain_and_blocks(self):
+        r = self.call(self.ExitsOneRewriting(lambda t: [[t[0], "1"], [t[0], "2"]], values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_changed_identity_is_uncertain_and_blocks(self):
+        class Restarts(self.ExitsOne):
+            def instances(self):
+                return [ProcessIdentityTests.NEW] if self.dispatched else [INSTANCE]
+        r = self.call(Restarts(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("another instance", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_sender_timeout_is_never_treated_like_a_nonzero_exit(self):
+        class TimesOutAfterWriting(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                try:
+                    super().dispatch(exe, script_path)
+                finally:
+                    raise lc.DispatchTimeout("sender did not return")
+        r = self.call(TimesOutAfterWriting(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+
 if __name__ == "__main__":
     unittest.main()
