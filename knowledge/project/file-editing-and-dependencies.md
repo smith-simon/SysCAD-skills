@@ -3,7 +3,8 @@
 Follow [authority](../authority.md) for permitted edits and backups.
 The format-specific references are [PGM](../pgm/language.md),
 [reactions](../chemistry/reactions.md), [command scripts](../automation/command-scripts.md),
-[CSV tags](../automation/tag-exchange.md) and [reports](../reports/overview.md).
+[CSV tags](../automation/tag-exchange.md), [tag lists and trends](tag-lists-and-trends.md)
+and [reports](../reports/overview.md).
 
 
 ## Bulk Tag Change Tool
