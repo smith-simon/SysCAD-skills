@@ -3,6 +3,12 @@ Describe "Prepare-SysCADTestProjects" {
         $script:root = Join-Path $env:TEMP ("SysCAD-Test-" + [guid]::NewGuid())
         $script:source = Join-Path $root "Source"
         $script:destination = Join-Path $root "WorkingCopies"
+        $global:SysCadTestConcurrentFile = $null
+        $global:SysCadTestTrigger = Join-Path $source "Examples\02 Features\CfgFiles\General Example.cfg"
+        $global:SysCadTestMoveFailure = $null
+        $global:SysCadTestDestination = $destination
+        $global:SysCadTestBackupEdit = $null
+        $global:SysCadTestRecreateDestination = $false
 
         New-Item -ItemType Directory -Force -Path (
             Join-Path $source "Examples\03 UnitModels\Cooling Tower Example.spf"
@@ -61,6 +67,12 @@ Describe "Prepare-SysCADTestProjects" {
     }
 
     AfterEach {
+        Remove-Variable -Name SysCadTestConcurrentFile -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name SysCadTestTrigger -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name SysCadTestMoveFailure -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name SysCadTestDestination -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name SysCadTestBackupEdit -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name SysCadTestRecreateDestination -Scope Global -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     }
 
@@ -201,6 +213,123 @@ Describe "Prepare-SysCADTestProjects" {
 
         Get-Content -Raw -LiteralPath $project | Should Match "PrjSolverMode=ProBal"
         Get-Content -Raw -LiteralPath $extra | Should Match "keep"
+    }
+
+    It "retains and reports a concurrent edit made after staging started" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        $relativeFile = "Examples\03 UnitModels\Cooling Tower Example.spf\extra.txt"
+        $lateFile = "Examples\03 UnitModels\Cooling Tower Example.spf\late.txt"
+        $concurrentFile = Join-Path $destination $relativeFile
+        Set-Content -LiteralPath $concurrentFile -Value "before staging"
+        Set-Content -LiteralPath (Join-Path $destination $lateFile) -Value "before rename"
+
+        Mock Copy-Item {
+            [IO.File]::Copy($LiteralPath, $Destination, $true)
+            if ($global:SysCadTestConcurrentFile) {
+                Set-Content -LiteralPath $global:SysCadTestConcurrentFile -Value "concurrent edit"
+            }
+        } -ParameterFilter {
+            $LiteralPath -eq $global:SysCadTestTrigger
+        }
+        Mock Rename-Item {
+            $renamedPath = Join-Path (Split-Path -Parent $LiteralPath) $NewName
+            [IO.Directory]::Move($LiteralPath, $renamedPath)
+            if ($global:SysCadTestBackupEdit -and $LiteralPath -eq $global:SysCadTestDestination) {
+                Set-Content -LiteralPath (Join-Path $renamedPath $global:SysCadTestBackupEdit) -Value "edit after rename"
+            }
+        }
+        $global:SysCadTestConcurrentFile = $concurrentFile
+        $global:SysCadTestBackupEdit = $lateFile
+        $output = @(& $script -SysCadRoot $source -DestinationRoot $destination 3>&1)
+        $global:SysCadTestConcurrentFile = $null
+        $global:SysCadTestBackupEdit = $null
+
+        $backups = @(Get-ChildItem -LiteralPath $root -Directory -Force |
+            Where-Object { $_.Name -like ".syscad-test-projects-backup-*" })
+        $backups.Count | Should Be 1
+        Get-Content -Raw -LiteralPath (Join-Path $backups[0].FullName $relativeFile) | Should Match "concurrent edit"
+        Get-Content -Raw -LiteralPath (Join-Path $backups[0].FullName $lateFile) | Should Match "edit after rename"
+        ($output | Out-String).Contains($backups[0].FullName) | Should Be $true
+    }
+
+    It "surfaces move failures and retains the original when rollback fails" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        $relativeFile = "Examples\03 UnitModels\Cooling Tower Example.spf\extra.txt"
+        Set-Content -LiteralPath (Join-Path $destination $relativeFile) -Value "keep this edit"
+
+        Mock Rename-Item {
+            if ($global:SysCadTestMoveFailure -eq "initial" -and $LiteralPath -eq $global:SysCadTestDestination) {
+                throw "simulated backup move failure"
+            }
+            if ($global:SysCadTestMoveFailure -and $LiteralPath -like "*.syscad-test-projects-stage-*") {
+                throw "simulated replacement move failure"
+            }
+            if ($global:SysCadTestMoveFailure -eq "rollback" -and $LiteralPath -like "*.syscad-test-projects-backup-*") {
+                throw "simulated rollback move failure"
+            }
+            [IO.Directory]::Move($LiteralPath, (Join-Path (Split-Path -Parent $LiteralPath) $NewName))
+        }
+
+        foreach ($mode in @("initial", "replacement", "rollback")) {
+            $global:SysCadTestMoveFailure = $mode
+            $message = ""
+            try {
+                & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+            } catch {
+                $message = $_.Exception.Message
+            }
+            if ($mode -eq "initial") {
+                $message | Should Match "simulated backup move failure"
+            } else {
+                $message | Should Match "simulated replacement move failure"
+            }
+            if ($mode -eq "rollback") {
+                $message | Should Match "simulated rollback move failure"
+                $backups = @(Get-ChildItem -LiteralPath $root -Directory -Force |
+                    Where-Object { $_.Name -like ".syscad-test-projects-backup-*" })
+                $backups.Count | Should Be 1
+                $message.Contains($backups[0].FullName) | Should Be $true
+                Get-Content -Raw -LiteralPath (Join-Path $backups[0].FullName $relativeFile) | Should Match "keep this edit"
+            } else {
+                Get-Content -Raw -LiteralPath (Join-Path $destination $relativeFile) | Should Match "keep this edit"
+            }
+        }
+        $global:SysCadTestMoveFailure = $null
+    }
+
+    It "retains both directories if another writer creates a destination during replacement" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        $relativeFile = "Examples\03 UnitModels\Cooling Tower Example.spf\extra.txt"
+        Set-Content -LiteralPath (Join-Path $destination $relativeFile) -Value "original edit"
+
+        Mock Rename-Item {
+            $renamedPath = Join-Path (Split-Path -Parent $LiteralPath) $NewName
+            [IO.Directory]::Move($LiteralPath, $renamedPath)
+            if ($global:SysCadTestRecreateDestination -and $LiteralPath -eq $global:SysCadTestDestination) {
+                New-Item -ItemType Directory -Path $LiteralPath | Out-Null
+                Set-Content -LiteralPath (Join-Path $LiteralPath "new-writer.txt") -Value "new writer"
+            }
+        }
+        $global:SysCadTestRecreateDestination = $true
+        $message = ""
+        try {
+            & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        } catch {
+            $message = $_.Exception.Message
+        }
+        $global:SysCadTestRecreateDestination = $false
+
+        $message | Should Match "Replacement failed"
+        $message | Should Match "Restoration failed"
+        $backups = @(Get-ChildItem -LiteralPath $root -Directory -Force |
+            Where-Object { $_.Name -like ".syscad-test-projects-backup-*" })
+        $backups.Count | Should Be 1
+        $message.Contains($backups[0].FullName) | Should Be $true
+        Get-Content -Raw -LiteralPath (Join-Path $backups[0].FullName $relativeFile) | Should Match "original edit"
+        Get-Content -Raw -LiteralPath (Join-Path $destination "new-writer.txt") | Should Match "new writer"
     }
 
     It "preserves existing fixtures when a required copy is missing, corrupt, or fails" {

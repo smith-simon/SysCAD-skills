@@ -166,15 +166,15 @@ try {
     }
     if ($destinationExists) {
         Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $destinationRootFull -Action "replace"
-        [IO.Directory]::Move($destinationRootFull, $backupRoot)
+        Rename-Item -LiteralPath $destinationRootFull -NewName (Split-Path -Leaf $backupRoot)
     }
     try {
-        [IO.Directory]::Move($stagingRoot, $destinationRootFull)
+        Rename-Item -LiteralPath $stagingRoot -NewName (Split-Path -Leaf $destinationRootFull)
     } catch {
         $replacementError = $_
         if ($destinationExists) {
             try {
-                [IO.Directory]::Move($backupRoot, $destinationRootFull)
+                Rename-Item -LiteralPath $backupRoot -NewName (Split-Path -Leaf $destinationRootFull)
             } catch {
                 throw "Replacement failed: $replacementError. Restoration failed: $_. Original fixtures remain at $backupRoot"
             }
@@ -183,11 +183,7 @@ try {
     }
 
     if ($destinationExists) {
-        try {
-            Remove-Item -LiteralPath $backupRoot -Recurse -Force
-        } catch {
-            Write-Warning "Prepared projects, but could not remove backup at ${backupRoot}: $_"
-        }
+        Write-Warning "Previous destination retained at ${backupRoot}. New copies may omit concurrent changes; stop writers and reconcile the backup before cleanup."
     }
 } finally {
     if ($stageCreated -and (Test-Path -LiteralPath $stagingRoot)) {

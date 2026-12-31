@@ -44,14 +44,21 @@ The script does not commit vendor content. It copies:
 Issue #34 used separate fresh copies of Water Treatment and Planning and their
 Cfg folders for its live checks.
 
-Working copies may be edited or opened in SysCAD. Close SysCAD before preparing
-or replacing them. The script validates the source and staged configurations
-and checks each copied source file's hash before replacing a marked destination;
-without `-Reset`, additional destination files are retained. `-Reset` replaces
-the destination with fresh copies and discards its previous contents, so use it
-only for the dedicated test-project destination.
-If replacement and restoration both fail, the error gives the retained backup
-path. Failed temporary-directory cleanup is reported as a warning.
+Working copies may be edited or opened in SysCAD. Close SysCAD and stop other
+writers before preparing or replacing them. The script validates the source and
+staged configurations and checks each copied source file's hash before replacing
+a marked destination. Without `-Reset`, additional destination files are copied
+into the new destination; `-Reset` prepares fresh copies.
+
+Each replacement retains the entire previous destination in a uniquely named
+sibling backup and reports its path. Staging is not a lock or an atomic snapshot:
+concurrent edits may be absent from the new destination, and open handles may
+continue writing to the backup after its rename. Once all writers are stopped,
+check and reconcile the reported backup before any manual cleanup. Backups
+accumulate until then. If replacement and restoration both fail, the error
+reports the retained backup path. If interrupted between renames, the destination
+may be absent; inspect sibling `.syscad-test-projects-backup-<id>` directories
+before recovery. Failed staging cleanup is also reported.
 
 ## Restore after testing
 
