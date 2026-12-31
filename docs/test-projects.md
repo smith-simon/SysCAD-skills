@@ -69,7 +69,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   | PGM and Model Procedure editing | Water Treatment and Planning PGM; Foundry Model Procedure | Generated PGM include compiled in both modes; standalone PGM, execution and Model Procedure compilation remain unverified |
   | Bounded Dynamic runs | Dynamic Plant Example | Planned; not live-verified |
   | Dynamic archive configuration | Foundry Example | `.sac` and Cfg copied; live reload remains |
-  | Tag lists, trends and Excel reports | Dynamic Plant and Foundry examples | File presence only; live behavior remains |
+  | Tag lists, trends and Excel reports | Dynamic Plant, Foundry and Planning examples | Planning trend open and scoped save/close behavior checked; edited `.lst` reload and Excel reports remain unverified |
 
 - The setup helper validates each copied `Project.spj` Cfg path and requires
   `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
@@ -103,11 +103,51 @@ packaged examples; the copies and vendor content are not in the repository:
   and `GetTagList.csv` (controller case-column CSVs, not the command-script
   TagList format).
 
-These are source observations only; no SysCAD instance was accessed. Opening
-an edited trend, and whether `.lst`, tag CSV, `.trn` or `.ssc` edits are
-overwritten on save or close, remain unverified. In an exclusive live test slot, the
-maintainer should use separate working copies, record the actual build and
-compare each file before editing, after the external edit, after project save,
-and in a separate run after close. Check a trend with the requested tag added
-and then removed opens correctly. Create the report `.ssc` without executing
-it. Do not treat these checks as permission to control a SysCAD session.
+The initial format inspection was read-only. In a later exclusive live slot on
+build 139.37100, the Planning Example was open in the isolated
+`issue-34-20261231-151213-7e5b3262\dynamic-baseline` copy. A separate
+`C:\SysCAD-TestRuns\issue-40-native-11e7cc20d1b6` test folder held the files:
+
+- A copy of `DocsTrend\02 Material Transfer.trn` opened with a known tag added
+  in an unused row. The tag and its value were visible. Closing the trend
+  window left the edited file hash unchanged. After restoring the backup, the
+  same file reopened with the row blank. The restored hash matched the source.
+- A copied `.lst` received one synthetic entry without changing other bytes and
+  was restored from its backup; native `.lst` interpretation was not tested.
+- A tag report `.ssc` and CSV template were created; the script was not
+  executed and no output report was created.
+
+That initial trend test did not save or close the project, solve, or execute
+the generated report script.
+
+### Save and close probes
+
+In a later exclusive slot on build 139.37100, two fresh Planning Example
+copies had `HeatCalculations=Off`:
+
+- Save: `C:\SysCAD-TestRuns\issue-40-save-probe\ExamplesDynamic\Planning Example.spf`
+- Close: `C:\SysCAD-TestRuns\issue-40-close-probe\ExamplesDynamic\Planning Example.spf`
+
+Four files were backed up, externally edited after opening the trend and a
+synthetic tag-list document, and compared by hash against both the backups
+and edited snapshots:
+
+| Action | Open trend `.trn` | Open tag list `.lst` | Unregistered tag CSV and unexecuted `.ssc` |
+|---|---|---|---|
+| One authorized project save | Added row was overwritten; other bytes also changed | Added section was overwritten; file matched its backup | Both retained their edits byte-for-byte |
+| Switch projects without saving, on the other copy | Retained its edit byte-for-byte | Retained its edit byte-for-byte | Both retained their edits byte-for-byte |
+
+The exact save-probe project path and `Ready` solver state were read back
+immediately before the single save. A completion marker followed the save.
+The close probe likewise verified its source project before switching away;
+no save command was issued for that copy. The external `.lst` addition was
+made *after* opening the baseline document, so native reload of the edited
+list was not tested. The CSV and script were neither loaded nor executed; their
+results do not establish behavior when registered or in use. The generated
+report script was not executed.
+
+Both probes used disposable copies under `C:\SysCAD-TestRuns`, with backups,
+edited snapshots and post-action snapshots retained. The four test files in
+each copy were restored from verified backups after unloading. These are
+specific observations, not a guarantee about all save or close paths, other
+formats, or other builds.
