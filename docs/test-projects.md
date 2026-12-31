@@ -15,8 +15,8 @@ The PGM include load checks for issue #34 are recorded in
 
 | Project | Relative installed path | Mode | Coverage |
 |---|---|---|---|
-| Cooling Tower Example | `Examples\03 UnitModels\Cooling Tower Example.spf` | ProBal | `03 UnitModels\CfgFiles\General Example.cfg`, unit inspection, PGM and live solve work |
-| Water Treatment (Demand) Example | `Examples\02 Features\Water Treatment (Demand) Example.spf` | ProBal | PGM include load checked on a fresh copy without Energy Balance |
+| Cooling Tower Example | `Examples\03 UnitModels\Cooling Tower Example.spf` | ProBal | Offline unit and saved-connectivity inspection; live load blocked by unavailable licences |
+| Water Treatment (Demand) Example | `Examples\02 Features\Water Treatment (Demand) Example.spf` | ProBal | Live connectivity target; PGM include load checked on a fresh copy without Energy Balance |
 | Dynamic Plant Example | `ExamplesDynamic\Dynamic Plant Example.spf` | Dynamic | `ExamplesDynamic\CfgFiles\Dynamic Example.cfg`, bounded Dynamic runs and PGM work |
 | Foundry Example | `ExamplesDynamic\Foundry Example.spf` | Dynamic | `ExamplesDynamic\CfgFiles\Dynamic Foundry Example.cfg`, `.sac` archive configuration |
 | Planning Example | `ExamplesDynamic\Planning Example.spf` | Dynamic | Live-control and PGM include load checks without Energy Balance; project `HeatCalculations=Off` |
@@ -37,16 +37,28 @@ must be stored elsewhere.
 
 The script does not commit vendor content. It copies:
 
-- the three project folders;
+- the five project folders above;
 - their sibling Cfg folders, including `SysCAD.93.db3`;
 - project databases and vendor reports that belong to the packaged examples.
 
-The helper does not copy Water Treatment or Planning; issue #34 used separate
-fresh copies of each project and its sibling Cfg folder.
+Issue #34 used separate fresh copies of Water Treatment and Planning and their
+Cfg folders for its live checks.
 
-Working copies may be edited or opened in SysCAD. `-Reset` removes the resolved
-destination root and recopies all selected projects and dependencies from
-`C:\SysCAD139`; only use it for the dedicated test-project destination.
+Working copies may be edited or opened in SysCAD. Close SysCAD and stop other
+writers before preparing or replacing them. The script validates the source and
+staged configurations and checks each copied source file's hash before replacing
+a marked destination. Without `-Reset`, additional destination files are copied
+into the new destination; `-Reset` prepares fresh copies.
+
+Each replacement retains the entire previous destination in a uniquely named
+sibling backup and reports its path. Staging is not a lock or an atomic snapshot:
+concurrent edits may be absent from the new destination, and open handles may
+continue writing to the backup after its rename. Once all writers are stopped,
+check and reconcile the reported backup before any manual cleanup. Backups
+accumulate until then. If replacement and restoration both fail, the error
+reports the retained backup path. If interrupted between renames, the destination
+may be absent; inspect sibling `.syscad-test-projects-backup-<id>` directories
+before recovery. Failed staging cleanup is also reported.
 
 ## Restore after testing
 
@@ -63,7 +75,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 
 - | Issue #1 task | Selected coverage | Live status |
   |---|---|---|
-  | Inspect ProBal units and flows | Cooling Tower Example | Saved connectivity checked; native comparison blocked by missing licences |
+  | Inspect ProBal units and flows | Water Treatment (Demand) Example | `RO_UNIT` saved connections match native Links and flowsheet; Cooling Tower checked offline |
   | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Copied Cooling Tower: ProBal, last-saved 139.37009, `$Prj\..\CfgFiles\General Example.cfg`; copied Dynamic Plant: Dynamic, last-saved 139.30115. Configured paths exist; not live-verified |
   | Read reactions, equations and extents | Cooling Tower and Dynamic Plant reaction files | File presence only; live verification remains |
   | PGM and Model Procedure editing | Water Treatment and Planning PGM; Foundry Model Procedure | Generated PGM include compiled in both modes; standalone PGM, execution and Model Procedure compilation remain unverified |
@@ -71,8 +83,8 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   | Dynamic archive configuration | Foundry Example | `.sac` and Cfg copied; live reload remains |
   | Tag lists, trends and Excel reports | Dynamic Plant, Foundry and Planning examples | Planning trend open and scoped save/close behavior checked; edited `.lst` reload and Excel reports remain unverified |
 
-- The setup helper validates each copied `Project.spj` Cfg path and requires
-  `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
+- The setup helper validates each source and staged `Project.spj` Cfg path and
+  requires `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
 - Live acceptance requires the maintainer's full licence and SysCAD build
   `139.37100`, with license options matching the selected project's settings.
   Planning Example loaded with `HeatCalculations=Off` on a seat without Energy
@@ -115,6 +127,32 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   licences. The screenshot is a session attachment, not part of this repository.
   The native connectivity comparison remains unverified; turning off heat
   calculations in this copy did not remove the reported licensing blocker.
+- For the revised #27 live target, offline inspection of a fresh Water
+  Treatment (Demand) copy selected `RO_UNIT` (`ReverseOsmosis`), at saved
+  revision 16. Its connection records pair `RO_UNIT.Feed` with `P_001.O`,
+  `RO_UNIT.Prod` with `P_003.I`, and `RO_UNIT.Brine` with `P_004.I`. The
+  copied `Project.spj` records ProBal, build `139.37009` and
+  `HeatCalculations=Off`.
+- On 2026-12-31, a separately authorized live comparison used a fresh Water
+  Treatment copy on SysCAD build `139.37100`. The readback identified the
+  exact copied project, `Ready`, 0 errors, 2 SpeciesDB warnings and 0 Conditions
+  warnings; the final Conditions report contained no rows. The native
+  `RO_UNIT` Links tab showed `P_001` as Feed, `P_003` as Product and `P_004`
+  as Brine. The flowsheet showed `PROCESS_WATER` through `P_001` to `RO_UNIT`,
+  `P_003` to `WATER_DISTRIB` and its `P_005`, `P_006` and `P_007` branches
+  to `POTABLE_WATER`, `TREATED_WATER` and `RECIRC_H2O`, and `P_004` to
+  `BRINE`. These paths match the saved revision 16 endpoint records. The
+  separate `RECIRC_H2O_IN` connection was not established as the same recycle.
+  No solve or project save was issued. The database hash was unchanged.
+  Scripts, readbacks and saved connection records are retained outside git in
+  `C:\SysCAD-TestRuns\issue-27-water-live-2d960a937fa94c4b8dc2e41dd0a963df`;
+  the native Links and flowsheet were observed in the Copilot session.
+  At slot release the open project was
+  `C:\SysCAD-TestRuns\issue-27-water-live-2d960a937fa94c4b8dc2e41dd0a963df\Examples\02 Features\Water Treatment (Demand) Example.spf\Project.spj`.
+  The last readback was `Ready`; both scripts reached their final markers and
+  no further script was dispatched. The copy and evidence were retained, with
+  no cleanup performed. Do not remove the copy while it is open; any later
+  project handling requires the appropriate authorization and live slot.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
