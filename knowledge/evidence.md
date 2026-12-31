@@ -27,7 +27,7 @@ notes. `Unverified` means the complete carried claim was not reproduced on
 | db-model-records | `$Models` maps tags to classes; the class-named table holds records, and linked submodels may use `<<TableName>>` or `[[...]]` references. ([database-and-inspection.md](project/database-and-inspection.md)) | Issue #1 carried the mapping; no target-build database audit recorded. | Unverified on 139.37100 | Trace representative model and linked-submodel records in a 139.37100-saved project database. |
 | db-connection-endpoints | `$Connects` endpoints can include port suffixes. ([database-and-inspection.md](project/database-and-inspection.md)) | Issue #1 carried this database observation; no target-build sample is recorded. | Unverified on 139.37100 | Compare saved connection endpoints with the corresponding ports in the same project. |
 | db-build-dependent-schema | Database table and column names are internal and may change between builds; inspect the schema before querying and do not construct live tag paths from database columns. ([database-and-inspection.md](project/database-and-inspection.md)) | Issue #1 carried this warning; no paired database schema inventory is recorded. | Unverified on 139.37100 | Compare schema inventories from equivalent databases saved by 139.37088 and 139.37100; record any differences and confirm queries discover names before use. |
-| pgm-saved-default | Changing a PGM source default does not overwrite an input value already saved in the project. ([language.md](pgm/language.md)) | Historical native experiment on 139.37088; see [COM experiments](historical/com-experiments.md). | Verified on 139.37100 | Build 139.37100; steps: on the isolated Water Treatment (Demand) copy, confirmed the persisted `Water_Recovery` entry and baseline value `0.75`, changed the PGM source default from 75 to 74, reloaded the project and read the input, then restored the original PGM and reloaded again; result: the input remained `0.75` throughout, the restored-source readback was `0.75`, and `Controls.Data`, `ModelData.db3` and `Project.spj` hashes stayed at baseline; no project save. |
+| pgm-saved-default | Changing a PGM source default does not overwrite an input value already saved in the project. ([language.md](pgm/language.md)) | Historical native experiment on 139.37088; see [COM experiments](historical/com-experiments.md). | Unverified on 139.37100 | The copied source hash changed when the default changed from 75 to 74, but `LoadProject` was called with the same already-open project path and readback remained `0.75`; this did not establish that the changed source was reloaded. A same-path load also retained Dynamic run state. The original PGM source was restored and its hash verified; saved project-data hashes stayed at baseline and no project save was issued. To verify, change the source, switch to another project, then load the modified copy and compare the persisted input. |
 | pgm-reload-state | A changed PGM is not loaded while solving; reload every owner of an edited include, and an `OK` file state alone does not prove the changed source loaded. ([execution-and-includes.md](pgm/execution-and-includes.md)) | Issue #1 carried this guidance; no build-attributed trace is recorded. | Unverified on 139.37100 | On a working copy, observe a controlled source change while solving, then stop and reload each known owner; record source, owner list, native messages and resulting values. |
 | pgm-controller-lag | Controller execution order can produce a one-solve lag when one controller reads another controller's termination-only output. ([execution-and-includes.md](pgm/execution-and-includes.md)) | Observation recorded on 139.37088; original test project/output is not included. | Unverified on 139.37100 | Repeat in a controlled PGM fixture, capture the relevant controller order and readbacks over successive solves, and limit the claim to the reproduced case. |
 | tag-dropdown-values | Dropdown values exported to tags may be labels while PGM reads numeric indices. ([tag-exchange.md](automation/tag-exchange.md)) | Earlier tag observation on 139.37088; original export is not included. | Verified on 139.37100 | Build 139.37100; steps: exported the known `ShipLogic.Ship1.LoadWhat` and `ShipLogic.Ship1.LoadWhatInd` tags from the isolated Planning Example; result: the label was `Load_B` and the numeric index was `2`. |
@@ -42,7 +42,7 @@ notes. `Unverified` means the complete carried claim was not reproduced on
 ### Participation needed for remaining live verification
 
 Build 139.37100 live checks used only isolated copies of packaged examples.
-Verified target-build results are recorded above. The ProBal PGM default was
+Verified target-build results are recorded above. The ProBal PGM source was
 restored from its backup; its source hash matched the original, and no project
 save was issued. The bounded Dynamic test advanced the in-memory Planning
 Example by two 600-second steps; switching to ProBal and back without saving
@@ -53,8 +53,12 @@ Remaining checks need suitable fixtures or additional authorization:
 - Database claims need a `ModelData.db3` saved by 139.37100; the schema
   comparison also needs an equivalent 139.37088 database. No project was saved
   for this task.
-- PGM reload-during-solve and controller-order lag need controlled fixtures
-  and captured native traces.
+- PGM saved-default persistence needs a confirmed source reload: the target
+  test called `LoadProject` with the same already-open path, so it does not
+  establish that the edited PGM source was loaded. Switch to another project
+  before loading the modified copy; no project save is needed for this check.
+  PGM reload-during-solve and controller-order lag also need controlled
+  fixtures and captured native traces.
 - The unknown-tag warning and `OK` message were not captured; the target-build
   export returned two rows for two requested tags.
 - Reaction zero-extent verification is blocked by the maintainer licence's
