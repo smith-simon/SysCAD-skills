@@ -69,7 +69,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   | PGM and Model Procedure editing | Water Treatment and Planning PGM; Foundry Model Procedure | Generated PGM include compiled in both modes; standalone PGM, execution and Model Procedure compilation remain unverified |
   | Bounded Dynamic runs | Dynamic Plant Example | Planned; not live-verified |
   | Dynamic archive configuration | Foundry Example | `.sac` and Cfg copied; live reload remains |
-  | Tag lists, trends and Excel reports | Dynamic Plant and Foundry examples | File presence only; live behavior remains |
+  | Tag lists, trends and Excel reports | Dynamic Plant, Foundry and Planning examples | Planning trend open and scoped save/close behavior checked; edited `.lst` reload and Excel reports remain unverified |
 
 - The setup helper validates each copied `Project.spj` Cfg path and requires
   `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
@@ -117,10 +117,37 @@ build 139.37100, the Planning Example was open in the isolated
 - A tag report `.ssc` and CSV template were created; the script was not
   executed and no output report was created.
 
-No project save, project close, solve or script dispatch was performed.
-Whether `.lst`, tag CSV, `.trn` or `.ssc` edits are overwritten on project save
-or project close remains unverified. A future test requires an exclusive live
-slot, separate disposable project copies and explicit authorization to save.
-Compare each file before editing, after the external edit, and after the
-approved save; use another fresh copy for close without save. Do not execute
-the creation-only report script.
+That initial trend test did not save or close the project, solve, or execute
+the generated report script.
+
+### Save and close probes
+
+In a later exclusive slot on build 139.37100, two fresh Planning Example
+copies had `HeatCalculations=Off`:
+
+- Save: `C:\SysCAD-TestRuns\issue-40-save-probe\ExamplesDynamic\Planning Example.spf`
+- Close: `C:\SysCAD-TestRuns\issue-40-close-probe\ExamplesDynamic\Planning Example.spf`
+
+Four files were backed up, externally edited after opening the trend and a
+synthetic tag-list document, and compared by hash against both the backups
+and edited snapshots:
+
+| Action | Open trend `.trn` | Open tag list `.lst` | Unregistered tag CSV and unexecuted `.ssc` |
+|---|---|---|---|
+| One authorized project save | Added row was overwritten; other bytes also changed | Added section was overwritten; file matched its backup | Both retained their edits byte-for-byte |
+| Switch projects without saving, on the other copy | Retained its edit byte-for-byte | Retained its edit byte-for-byte | Both retained their edits byte-for-byte |
+
+The exact save-probe project path and `Ready` solver state were read back
+immediately before the single save. A completion marker followed the save.
+The close probe likewise verified its source project before switching away;
+no save command was issued for that copy. The external `.lst` addition was
+made *after* opening the baseline document, so native reload of the edited
+list was not tested. The CSV and script were neither loaded nor executed; their
+results do not establish behavior when registered or in use. The generated
+report script was not executed.
+
+Both probes used disposable copies under `C:\SysCAD-TestRuns`, with backups,
+edited snapshots and post-action snapshots retained. The four test files in
+each copy were restored from verified backups after unloading. These are
+specific observations, not a guarantee about all save or close paths, other
+formats, or other builds.

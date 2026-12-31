@@ -42,7 +42,12 @@ that row blank. Closing the trend window did not change the added file's hash.
 This tests one untrended tag and one window close, not other numbering or
 historian settings.
 
-Native opening of an edited `.lst`, and whether a project save or close
-overwrites external edits to `.lst`, tag CSV, `.trn` or `.ssc`, remain
-unverified. A trend window close is not a project save or close. Warn for an
-open project and test only on working copies in an authorized live test slot.
+On build 139.37100, saving a disposable Planning Example project overwrote
+external edits made after its `.trn` and synthetic `.lst` documents were
+opened. A separate copy switched projects without saving and retained those
+edits byte-for-byte. In both tests, a CSV and a script that were not loaded or
+executed also retained their external edits. These observations do not establish
+what save or close does for other files, configurations or use cases. Native
+opening of the externally edited `.lst` remains unverified. See
+[test projects](../../docs/test-projects.md) for the test conditions. Warn for
+an open project and test only on working copies in an authorized live slot.
