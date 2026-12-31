@@ -14,6 +14,7 @@
   ],
   "skills": [
     "./skills/syscad-inspect-project",
-    "./skills/syscad-clarify"
+    "./skills/syscad-clarify",
+    "./skills/syscad-edit-project"
   ]
 }

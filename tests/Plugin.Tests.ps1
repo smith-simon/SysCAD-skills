@@ -44,6 +44,44 @@ Describe "syscad plugin packaging" {
     }
 }
 
+Describe "syscad-edit-project packaging" {
+    It "registers an invocable skill for editing supported project files" {
+        $repoRoot = Join-Path $PSScriptRoot ".."
+        $plugin = Get-Content -Raw (Join-Path $repoRoot ".github\plugin\plugin.json") | ConvertFrom-Json
+        ($plugin.skills -contains "./skills/syscad-edit-project") | Should Be $true
+
+        $skillPath = Join-Path $repoRoot "skills\syscad-edit-project\SKILL.md"
+        Test-Path -LiteralPath $skillPath | Should Be $true
+        $skill = Get-Content -Raw -LiteralPath $skillPath
+        $skill | Should Match "(?m)^name:\s*syscad-edit-project\s*$"
+    }
+
+    It "tells the editor to protect read-only files, untracked files and open projects" {
+        $skillPath = Join-Path $PSScriptRoot "..\skills\syscad-edit-project\SKILL.md"
+        $skill = Get-Content -Raw -LiteralPath $skillPath
+
+        $skill | Should Match '(?i)\.cfg.+read.only'
+        $skill | Should Match '(?i)back.?up.+not.+git'
+        $skill | Should Match '(?i)open.+warn'
+        $skill | Should Match '(?i)without.+live authorization'
+        $skill | Should Match '(?i)do not execute'
+    }
+
+    It "routes each requested format to its sample-backed guidance and flags native checks" {
+        $repoRoot = Join-Path $PSScriptRoot ".."
+        $skill = Get-Content -Raw (Join-Path $repoRoot "skills\syscad-edit-project\SKILL.md")
+        $skill | Should Match 'tag-lists-and-trends\.md'
+        $skill | Should Match 'tag-exchange\.md'
+        $skill | Should Match 'command-scripts\.md'
+
+        $formats = Get-Content -Raw (Join-Path $repoRoot "knowledge\project\tag-lists-and-trends.md")
+        $formats | Should Match '(?i)ValueN'
+        $formats | Should Match '(?i)LineNo'
+        $formats | Should Match '(?i)unverified'
+        $formats | Should Match '(?i)save or close'
+    }
+}
+
 Describe "syscad-clarify packaging" {
     BeforeAll {
         $script:repoRoot = Join-Path $PSScriptRoot ".."
@@ -52,6 +90,7 @@ Describe "syscad-clarify packaging" {
         $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
         $script:knowledgePath = Join-Path $script:repoRoot "knowledge"
         $script:inspectSkillPath = Join-Path $script:repoRoot "skills\syscad-inspect-project\SKILL.md"
+        $script:editSkillPath = Join-Path $script:repoRoot "skills\syscad-edit-project\SKILL.md"
         $script:readmePath = Join-Path $script:repoRoot "README.md"
     }
 
@@ -156,7 +195,7 @@ Describe "syscad-clarify packaging" {
 
     It "links skill and knowledge documents to existing local markdown files" {
         $files = @(Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse)
-        $files += Get-Item -LiteralPath $script:skillPath, $script:notesPath, $script:inspectSkillPath
+        $files += Get-Item -LiteralPath $script:skillPath, $script:notesPath, $script:inspectSkillPath, $script:editSkillPath
         foreach ($file in $files) {
             $content = Get-Content -Raw $file.FullName
             $links = [regex]::Matches($content, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')
@@ -174,6 +213,7 @@ Describe "syscad-clarify packaging" {
         $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
         $pending.Enqueue((Resolve-Path -LiteralPath $script:skillPath).Path)
         $pending.Enqueue((Resolve-Path -LiteralPath $script:inspectSkillPath).Path)
+        $pending.Enqueue((Resolve-Path -LiteralPath $script:editSkillPath).Path)
 
         while ($pending.Count -gt 0) {
             $path = $pending.Dequeue()

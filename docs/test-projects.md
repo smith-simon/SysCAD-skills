@@ -66,3 +66,27 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
+
+## Tag list, trend and script samples
+
+Non-live format inspection for issue #40 used read-only copies of these
+packaged examples; the copies and vendor content are not in the repository:
+
+- `Examples\02 Features\Water Treatment (Demand) Example.spf\DocsTagList\TagList_1.lst`
+- `ExamplesDynamic\Dynamic Plant Example.spf\DocsTrend\Trend_1.trn` and
+  `ExamplesDynamic\Foundry Example.spf\DocsTrend\FurnaceOutput.trn`
+- `Examples\25 Gold\Demo Gold Project.spf\Reports\ModelCriteriaInput.csv`,
+  `CommandScript\csvTemplate\ReportListCriteria.csv`, and
+  `CommandScript\TestTagTransfer.ssc`
+- `Examples\02 Features\Command Script Example.spf\Reports\SetTagList.csv`
+  and `GetTagList.csv` (controller case-column CSVs, not the command-script
+  TagList format).
+
+These are source observations only; no SysCAD instance was accessed. Opening
+an edited trend, and whether `.lst`, tag CSV, `.trn` or `.ssc` edits are
+overwritten on save or close, remain unverified. In an exclusive live test slot, the
+maintainer should use separate working copies, record the actual build and
+compare each file before editing, after the external edit, after project save,
+and in a separate run after close. Check a trend with the requested tag added
+and then removed opens correctly. Create the report `.ssc` without executing
+it. Do not treat these checks as permission to control a SysCAD session.
