@@ -66,11 +66,17 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 
 - The setup helper validates each copied `Project.spj` Cfg path and requires
   `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
-- Live acceptance requires SysCAD build `139.37100` and license options
-  matching the selected project's settings. Planning Example loaded with
-  `HeatCalculations=Off` on a seat without Energy Balance; no solve was tested.
-  This repository does not infer license availability or generalize that
-  result to projects with heat calculations enabled.
+- Live acceptance requires the maintainer's full licence and SysCAD build
+  `139.37100`, with license options matching the selected project's settings.
+  Planning Example loaded with `HeatCalculations=Off` on a seat without Energy
+  Balance; no solve was tested. This repository does not infer license
+  availability or generalize that result to projects with heat calculations
+  enabled.
+- For #27, the documented connection query was checked read-only against the
+  copied Cooling Tower Example: saved revision 15 contains all six expected
+  `CT_001` feed and outlet endpoint pairs, and the database hash was unchanged.
+  Its `Project.spj` records build `139.37009`. This is saved-record evidence,
+  not verification of the full flow paths or agreement with live SysCAD.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.

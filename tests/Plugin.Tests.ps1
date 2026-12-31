@@ -210,6 +210,32 @@ Describe "syscad-clarify packaging" {
         Test-Path -LiteralPath (Join-Path $script:repoRoot "scripts\Inspect-ModelDatabase.py") | Should Be $true
     }
 
+    It "routes flow paths and construction requests to human-only guidance" {
+        $skill = Get-Content -Raw $script:inspectSkillPath
+        $skill | Should Match "(?i)flow paths"
+        $skill | Should Match "(?i)material"
+        $skill | Should Match "(?i)numbered instructions"
+        $skill | Should Match "(?i)construction-and-handoff\.md"
+    }
+
+    It "guides flow answers without treating database endpoint order as direction" {
+        $reference = Get-Content -Raw (Join-Path $script:knowledgePath "project\database-and-inspection.md")
+        $reference | Should Match '(?i)Src.+Dst.+(?:not|do not).+direction'
+        $reference | Should Match '(?is)material.+(?:control|signal)'
+        $reference | Should Match '(?i)recycle.+once'
+        $reference | Should Match '(?i)(?:uncertain|unknown|unconfirmed)'
+    }
+
+    It "provides a human-only tank insertion handoff" {
+        $reference = Get-Content -Raw (Join-Path $script:knowledgePath "project\construction-and-handoff.md")
+        $reference | Should Match '(?i)numbered'
+        $reference | Should Match '(?i)upstream'
+        $reference | Should Match '(?i)downstream'
+        $reference | Should Match '(?i)tank'
+        $reference | Should Match '(?i)human'
+        $reference | Should Match '(?i)verify'
+    }
+
     It "distinguishes earlier evidence from an untested target build" {
         $evidence = Get-Content -Raw (Join-Path $script:knowledgePath "evidence.md")
         $evidence | Should Match "(?i)139\.37088"
