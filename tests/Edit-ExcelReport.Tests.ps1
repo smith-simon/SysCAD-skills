@@ -36,6 +36,14 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
             (& python -c $code $Path) | ConvertFrom-Json
         }
 
+        function Set-SheetXml {
+            param([string]$Path, [string]$Xml)
+            $code = "import sys,zipfile,shutil`nsrc,xml=sys.argv[1],sys.argv[2]`nout=src+'.new'`nwith zipfile.ZipFile(src) as a, zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as b:`n  for i in a.infolist():`n    b.writestr(i, xml.encode() if i.filename=='xl/worksheets/sheet1.xml' else a.read(i.filename))`nshutil.move(out,src)"
+            $py = Join-Path $script:work "set.py"
+            Set-Content $py $code
+            & python $py $Path $Xml
+        }
+
         function Get-Sheet {
             param([string]$Path, [string]$Name = "xl/worksheets/sheet1.xml")
             (& python -c "import sys,zipfile;print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode(),end='')" $Path $Name) -join "`n"
@@ -116,6 +124,46 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         }
         $h = (Get-FileHash $script:book).Hash
         $r = Invoke-Editor @("--workbook", $script:book, "--sheet", "Missing", "--cell", "A2", "--value", "X")
+        $script:exitCode | Should Be 2
+        (Get-FileHash $script:book).Hash | Should Be $h
+    }
+
+    It "locates real elements, not commented text, and keeps comments, processing instructions and extension data" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        $xml = '<?xml version="1.0"?><?mso-keep a="b"?><worksheet ' + $ns + '><!-- <sheetData/> --><sheetData><!-- <row r="2"><c r="A2"/></row> --><row r="2"><!-- <c r="A2" s="9"/> --><?pi x?><c r="A2" s="4"/><c r="B2"><v><![CDATA[<c r="C2"/>]]></v></c></row></sheetData><extLst><ext uri="u"><sheetData/></ext></extLst></worksheet>'
+        Set-SheetXml $script:book $xml
+        $r = Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.Tag")
+        # a second real sheetData (inside extLst) is ambiguous, so the workbook is refused unchanged
+        $script:exitCode | Should Be 2
+        (Get-Sheet $script:book) | Should Be $xml
+
+        $xml = $xml.Replace('<extLst><ext uri="u"><sheetData/></ext></extLst>', '<extLst><ext uri="u"><x14:foo xmlns:x14="u"/></ext></extLst>')
+        Set-SheetXml $script:book $xml
+        $r = Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.Tag")
+        $script:exitCode | Should Be 0
+        (Get-Sheet $script:book) | Should Be $xml.Replace('<c r="A2" s="4"/>', '<c r="A2" s="4" t="inlineStr"><is><t>T.Tag</t></is></c>')
+    }
+
+    It "edits the real empty sheetData when a commented one precedes it" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><!-- <sheetData/> --><sheetData/></worksheet>')
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A1", "--value", "T.Tag") | Out-Null
+        (Get-Sheet $script:book) | Should Be ('<worksheet ' + $ns + '><!-- <sheetData/> --><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>T.Tag</t></is></c></row></sheetData></worksheet>')
+    }
+
+    It "keeps every unrelated attribute of the target cell" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData><row r="2" ht="20" customHeight="1"><c r="A2" s="4" ph="1" cm="2" vm="3"/></row></sheetData></worksheet>')
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.Tag") | Out-Null
+        (Get-Sheet $script:book) | Should Be ('<worksheet ' + $ns + '><sheetData><row r="2" ht="20" customHeight="1"><c r="A2" s="4" ph="1" cm="2" vm="3" t="inlineStr"><is><t>T.Tag</t></is></c></row></sheetData></worksheet>')
+    }
+
+    It "refuses unchanged when sheet content between rows is not recognised" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        $xml = '<worksheet ' + $ns + '><sheetData><row r="1"/><unknown/><row r="3"/></sheetData></worksheet>'
+        Set-SheetXml $script:book $xml
+        $h = (Get-FileHash $script:book).Hash
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.Tag") | Out-Null
         $script:exitCode | Should Be 2
         (Get-FileHash $script:book).Hash | Should Be $h
     }

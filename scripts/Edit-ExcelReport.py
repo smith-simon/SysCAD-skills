@@ -32,9 +32,21 @@ def col_index(ref):
     return n
 
 
+def mask(xml):
+    """Blank comments, processing instructions and CDATA (same length) so only real elements are matched."""
+    return re.sub(r"<!--.*?-->|<\?.*?\?>|<!\[CDATA\[.*?\]\]>", lambda m: "\x01" * len(m.group(0)), xml, flags=re.S)
+
+
+def children(masked, pattern, what):
+    found = list(re.finditer(pattern, masked, re.S))
+    if re.sub(pattern, "", masked, flags=re.S).strip("\x01 \t\r\n"):
+        raise Refused(f"{what} not in a recognised form")
+    return found
+
+
 def sheet_part(z, sheet):
-    wb = z.read("xl/workbook.xml").decode("utf-8")
-    rels = z.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+    wb = mask(z.read("xl/workbook.xml").decode("utf-8"))
+    rels = mask(z.read("xl/_rels/workbook.xml.rels").decode("utf-8"))
     match = None
     for m in re.finditer(r"<sheet\b[^>]*?/>", wb):
         name = re.search(r'\bname="([^"]*)"', m.group(0))
@@ -54,57 +66,56 @@ def sheet_part(z, sheet):
 
 def edit_sheet(xml, cell, value):
     row_no = int(re.search(r"\d+", cell).group(0))
-    def new_cell(attrs=""):
-        text = escape(value)
-        space = ' xml:space="preserve"' if text != text.strip() else ""
-        return '<c r="%s"%s t="inlineStr"><is><t%s>%s</t></is></c>' % (cell, attrs, space, text)
+    text = escape(value)
+    space = ' xml:space="preserve"' if text != text.strip() else ""
+    inline = ' t="inlineStr"><is><t%s>%s</t></is></c>' % (space, text)
 
-    sd = re.search(r"<sheetData\s*/>|<sheetData>(.*?)</sheetData>", xml, re.S)
-    if not sd:
+    def new_cell():
+        return '<c r="%s"%s' % (cell, inline)
+
+    m = mask(xml)
+    sds = list(re.finditer(r"<sheetData\s*/>|<sheetData>.*?</sheetData>", m, re.S))
+    if len(sds) != 1 or len(re.findall(r"<sheetData\b", m)) != 1:
         raise Refused("worksheet data not in a recognised form")
-    body = sd.group(1) or ""
-    rows = list(re.finditer(r"<row\b[^>]*?(?:/>|>.*?</row>)", body, re.S))
-    if "".join(m.group(0) for m in rows) != body:
-        raise Refused("worksheet rows not in a recognised form")
+    sd = sds[0]
+    start = sd.start() + len("<sheetData>") if not sd.group(0).endswith("/>") else sd.end()
+    end = sd.end() - len("</sheetData>") if not sd.group(0).endswith("/>") else sd.end()
+    body, mbody = xml[start:end], m[start:end]
+    rows = children(mbody, r"<row\b[^>]*?(?:/>|>.*?</row>)", "worksheet rows")
 
-    new_body = None
-    for i, m in enumerate(rows):
-        r = re.search(r'\br="(\d+)"', m.group(0).split(">")[0])
+    new_body = body + '<row r="%d">%s</row>' % (row_no, new_cell())
+    for rm in rows:
+        r = re.search(r'(?<![\w:])r="(\d+)"', mbody[rm.start():rm.end()].split(">")[0])
         if not r:
             raise Refused("row without a row number")
         n = int(r.group(1))
         if n < row_no:
             continue
         if n > row_no:
-            new_body = body[: m.start()] + '<row r="%d">%s</row>' % (row_no, new_cell()) + body[m.start():]
-            break
-        new_body = body[: m.start()] + edit_row(m.group(0), cell, new_cell) + body[m.end():]
+            new_body = body[: rm.start()] + '<row r="%d">%s</row>' % (row_no, new_cell()) + body[rm.start():]
+        else:
+            new_body = body[: rm.start()] + edit_row(body[rm.start():rm.end()], mbody[rm.start():rm.end()], cell, new_cell, inline) + body[rm.end():]
         break
-    if new_body is None:
-        new_body = body + '<row r="%d">%s</row>' % (row_no, new_cell())
     return xml[: sd.start()] + "<sheetData>" + new_body + "</sheetData>" + xml[sd.end():]
 
 
-def edit_row(row, cell, new_cell):
-    if row.endswith("/>"):
+def edit_row(row, mrow, cell, new_cell, inline):
+    if mrow.endswith("/>"):
         return row[:-2] + ">" + new_cell() + "</row>"
-    head_end = row.index(">") + 1
-    head, inner = row[:head_end], row[head_end:-len("</row>")]
-    cells = list(re.finditer(r"<c\b[^>]*?(?:/>|>.*?</c>)", inner, re.S))
-    if "".join(m.group(0) for m in cells) != inner:
-        raise Refused("row cells not in a recognised form")
-    for m in cells:
-        opening = m.group(0).split(">")[0]
-        ref = re.search(r'\br="([A-Z]+\d+)"', opening).group(1)
+    head_end = mrow.index(">") + 1
+    inner_end = len(row) - len("</row>")
+    minner = mrow[head_end:inner_end]
+    for cm in children(minner, r"<c\b[^>]*?(?:/>|>.*?</c>)", "row cells"):
+        s, e = head_end + cm.start(), head_end + cm.end()
+        opening = mrow[s:e].split(">")[0]
+        ref = re.search(r'(?<![\w:])r="([A-Z]+\d+)"', opening).group(1)
         if ref == cell:
-            if not m.group(0).endswith("/>") or re.search(r'\bt="', opening):
+            if not mrow[s:e].endswith("/>") or re.search(r'(?<![\w:])t="', opening):
                 raise Refused(f"cell {cell} is not empty")
-            style = re.search(r'\bs="\d+"', opening)
-            return head + inner[: m.start()] + new_cell(" " + style.group(0) if style else "") + inner[m.end():] + "</row>"
+            return row[:s] + row[s:e - 2].rstrip() + inline + row[e:]
         if col_index(ref) > col_index(cell):
-            return head + inner[: m.start()] + new_cell() + inner[m.start():] + "</row>"
-    return head + inner + new_cell() + "</row>"
-
+            return row[:s] + new_cell() + row[s:]
+    return row[:inner_end] + new_cell() + row[inner_end:]
 
 def in_git(path):
     try:
