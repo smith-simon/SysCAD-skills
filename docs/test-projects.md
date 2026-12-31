@@ -106,6 +106,9 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   native connectivity comparison remains blocked. The slot was released with
   the coordinator warned that SysCAD state needs assessment. Evidence is in
   `C:\SysCAD-TestRuns\issue-27-native-84fc1157573346ca94780d0af49c0eda`.
+- After the timeout, the user inspected SysCAD and reported that it was idle,
+  safe for a new script, and had no project loaded. This later human assessment
+  does not establish why the marker was absent or verify Cooling Tower connectivity.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
