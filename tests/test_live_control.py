@@ -528,8 +528,9 @@ class ProcessIdentityTests(unittest.TestCase):
                     self.project = r"C:\Other\Plant.spf\Project.spj"
                 super().dispatch(exe, script_path)
         r = self.call(Switching(values={"A (t/h)": "1"}))
-        self.assertIn(r["status"], ("project-mismatch", "needs-authorization"))
+        self.assertEqual(r["status"], "uncertain")
         self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")  # the block is retained
 
     def test_tag_report_itself_carries_the_project_it_was_read_from(self):
         b = FakeBoundary(values={"A (t/h)": "1"})
@@ -831,6 +832,165 @@ class ErrorResponseTests(unittest.TestCase):
         self.assertIn("ERROR: unknown tag", tags["A (t/h)"]["error"])
         for t in "FGH":
             self.assertEqual(tags[f"{t} (t/h)"]["status"], "ok", t)
+
+
+class SenderExitTests(unittest.TestCase):
+    """A sender that exited non-zero (not timed out) neither proves nor disproves completion:
+    the unique marker and the validated report decide, and the exit code stays visible."""
+
+    class ExitsOne(FakeBoundary):
+        def dispatch(self, exe, script_path):
+            try:
+                super().dispatch(exe, script_path)
+            finally:
+                raise lc.DispatchError("sender exited with code 1", code=1)
+
+    class ExitsOneRewriting(Rewriting):
+        def dispatch(self, exe, script_path):
+            try:
+                super().dispatch(exe, script_path)
+            finally:
+                raise lc.DispatchError("sender exited with code 1", code=1)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+
+    def call(self, boundary):
+        return lc.report_tags(boundary, ["A (t/h)"], run_dir=tempfile.mkdtemp(dir=self.tmp.name),
+                              workspace_project=PROJECT, authorization=GOOD_AUTH, copilot_session="cs1",
+                              timeout=1, state_dir=self.state)
+
+    def test_nonzero_exit_with_marker_and_valid_report_returns_values_and_surfaces_the_exit(self):
+        r = self.call(self.ExitsOne(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(r["tags"]["A (t/h)"], {"status": "ok", "value": "1"})
+        self.assertEqual(r["sender_exit_codes"], [1, 1])
+        self.assertTrue(any("exit code 1" in w for w in r["warnings"]), r["warnings"])
+        self.assertEqual(self.call(FakeBoundary(values={"A (t/h)": "1"}))["status"], "ok")  # lock released
+
+    def test_nonzero_exit_without_marker_is_uncertain_and_keeps_the_block(self):
+        r = self.call(self.ExitsOne(complete=False))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_malformed_report_is_uncertain_and_blocks(self):
+        r = self.call(self.ExitsOneRewriting(lambda t: [[t[0], "1"], [t[0], "2"]], values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_missing_report_after_marker_names_the_exit(self):
+        class NoReport(self.ExitsOne):
+            def dispatch(self, exe, script_path):
+                try:
+                    super().dispatch(exe, script_path)
+                finally:
+                    for f in os.listdir(os.path.dirname(script_path)):
+                        if f.startswith("report-"):
+                            os.remove(os.path.join(os.path.dirname(script_path), f))
+        r = self.call(NoReport(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_nonzero_exit_with_project_switched_during_dispatch_is_uncertain_and_blocks(self):
+        class Switching(self.ExitsOne):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:
+                    self.project = r"C:\Other\Plant.spf\Project.spj"
+                super().dispatch(exe, script_path)
+        r = self.call(Switching(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_project_switched_during_a_clean_dispatch_is_uncertain_and_blocks(self):
+        class Switching(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                if self.dispatched:
+                    self.project = r"C:\Other\Plant.spf\Project.spj"
+                super().dispatch(exe, script_path)
+        r = self.call(Switching(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_project_mismatch_before_any_tag_script_is_still_a_plain_mismatch_and_releases(self):
+        b = FakeBoundary(project=r"C:\Other\Plant.spf\Project.spj", values={"A (t/h)": "1"})
+        r = self.call(b)
+        self.assertEqual(r["status"], "project-mismatch")
+        self.assertEqual(len(b.dispatched), 1)  # only the identity read was sent
+        self.assertEqual(self.call(FakeBoundary(values={"A (t/h)": "1"}))["status"], "ok")
+
+    def test_nonzero_exit_with_changed_identity_is_uncertain_and_blocks(self):
+        class Restarts(self.ExitsOne):
+            def instances(self):
+                return [ProcessIdentityTests.NEW] if self.dispatched else [INSTANCE]
+        r = self.call(Restarts(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertIn("another instance", r["reason"])
+        self.assertIn("code 1", r["reason"])
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+
+    def test_exit_from_the_identity_script_reaches_every_final_result(self):
+        class PerScript(FakeBoundary):
+            """Per-dispatch outcome: 'exit1' (script runs, sender exits 1), 'timeout', 'ok', or 'bad'."""
+            def __init__(self, plan, **kw):
+                super().__init__(**kw)
+                self.plan = plan
+
+            def dispatch(self, exe, script_path):
+                step = self.plan[len(self.dispatched)]
+                if step == "timeout":
+                    self.dispatched.append(open(script_path).read())
+                    raise lc.DispatchTimeout("sender did not return")
+                super().dispatch(exe, script_path)
+                if step == "bad":  # duplicate tag row in the tag report
+                    out = [p.strip().strip('"') for p in
+                           self.dispatched[-1].splitlines()[0][self.dispatched[-1].index("(") + 1:-1]
+                           .split(",")][2]
+                    with open(out, "a", newline="") as f:
+                        f.write("Dup (t/h),1\r\n")
+                if step == "exit1":
+                    raise lc.DispatchError("sender exited with code 1", code=1)
+
+        cases = {
+            "second script times out": (["exit1", "timeout"], {}),
+            "second report malformed": (["exit1", "bad"], {}),
+            "project mismatch after exit": (["exit1"], {"project": r"C:\Other\Plant.spf\Project.spj"}),
+            "second script exits non-zero too": (["exit1", "exit1"], {}),
+        }
+        for name, (plan, kw) in cases.items():
+            self.setUp()
+            r = self.call(PerScript(plan, values={"A (t/h)": "1"}, **kw))
+            self.assertNotIn("tags", r, name) if name != "second script exits non-zero too" else None
+            self.assertEqual(r["sender_exit_codes"], [1, 1] if "too" in name else [1], name)
+            if r["status"] != "ok":
+                self.assertIn("code 1", r["reason"], name)
+            if name == "project mismatch after exit":
+                self.assertEqual(r["status"], "project-mismatch")
+            elif "too" not in name:
+                self.assertEqual(r["status"], "uncertain", name)
+                self.assertEqual(self.call(FakeBoundary())["status"], "blocked", name)
+
+    def test_sender_timeout_is_never_treated_like_a_nonzero_exit(self):
+        class TimesOutAfterWriting(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                try:
+                    super().dispatch(exe, script_path)
+                finally:
+                    raise lc.DispatchTimeout("sender did not return")
+        r = self.call(TimesOutAfterWriting(values={"A (t/h)": "1"}))
+        self.assertEqual(r["status"], "uncertain")
+        self.assertNotIn("tags", r)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
 
 
 if __name__ == "__main__":

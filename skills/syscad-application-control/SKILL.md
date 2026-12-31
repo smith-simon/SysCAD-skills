@@ -59,7 +59,15 @@ it says nothing about convergence). Read its JSON:
   workspace one; take no further action.
 - `timeout`: the marker never appeared; the script may still be running and the
   instance is now blocked. Report it, do not resubmit or kill SysCAD.
-- `uncertain`: the sender timed out or failed, completion of the report could
+- A sender that exits non-zero proves neither completion nor failure (unverified live: one
+  #36 live run exited 1 and still produced its marker). The helper still waits for the unique
+  marker and validates the report and authorized identity; if all pass, values are returned with
+  `sender_exit_codes` and a warning, which you must pass on. Every `uncertain` after a non-zero exit
+  names that exit code. A project that differs from the authorized one in the tag report (it changed
+  during dispatch) is `uncertain` with the block kept, not `needs-authorization`; a mismatch found by the
+  identity read, before the tag script is sent, stays `project-mismatch`. A sender *timeout* is never treated this way.
+- `uncertain`: the sender timed out, or exited non-zero and the marker or report did not validate,
+  completion of the report could
   not be established (a file still open, or closure not checkable), or the
   report could not be read or is malformed (a header other than `Tag,Value`,
   a duplicate, missing or unrequested tag, or a row that is not two columns), or
