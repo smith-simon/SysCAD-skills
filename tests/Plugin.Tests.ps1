@@ -51,6 +51,7 @@ Describe "syscad-clarify packaging" {
         $script:skillPath = Join-Path $script:repoRoot "skills\syscad-clarify\SKILL.md"
         $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
         $script:knowledgePath = Join-Path $script:repoRoot "knowledge"
+        $script:evidencePath = Join-Path $script:knowledgePath "evidence.md"
         $script:inspectSkillPath = Join-Path $script:repoRoot "skills\syscad-inspect-project\SKILL.md"
         $script:readmePath = Join-Path $script:repoRoot "README.md"
     }
@@ -138,6 +139,44 @@ Describe "syscad-clarify packaging" {
         $evidence | Should Match "(?i)139\.37088"
         $evidence | Should Match "(?i)139\.37100"
         $evidence | Should Match "(?i)unverified"
+    }
+
+    It "records target-build status for every carried empirical fact" {
+        $evidence = Get-Content -Raw $script:evidencePath
+        $section = [regex]::Match(
+            $evidence,
+            '(?ms)^## 139\.37100 Re-verification Register\r?\n.*?(?=^## |\z)'
+        ).Value
+        $section | Should Not Be ""
+
+        $rows = @($section -split "\r?\n" | Where-Object {
+            $_ -match '^\| [a-z][a-z0-9-]+ \|' -and $_ -notmatch '^\| id \|'
+        })
+        $rowIds = @()
+        foreach ($row in $rows) {
+            $cells = @($row.Trim("|").Split("|") | ForEach-Object { $_.Trim() })
+            $cells.Count | Should Be 5
+            $rowIds += $cells[0]
+            $cells[3] | Should Match "^(Unverified|Verified) on 139\.37100$"
+            if ($cells[3] -eq "Verified on 139.37100") {
+                $cells[4] | Should Match "(?i)Build 139\.37100; steps: .+; result: .+"
+            }
+        }
+
+        $expectedIds = @(
+            "db-readonly-snapshot", "db-complete-revision", "db-model-records",
+            "db-connection-endpoints", "db-build-dependent-schema",
+            "pgm-saved-default", "pgm-reload-state", "pgm-controller-lag",
+            "tag-dropdown-values", "taglist-unknown-tag", "tagtable-empty-header",
+            "reaction-zero-extent", "solver-convergence-tags", "dynamic-clock-tags",
+            "dynamic-save-reopen", "dynamic-stop-overshoot"
+        )
+        foreach ($id in $expectedIds) {
+            ($rowIds -contains $id) | Should Be $true
+        }
+        foreach ($id in $rowIds) {
+            ($expectedIds -contains $id) | Should Be $true
+        }
     }
 
     It "states the agreed live-action and file-editing boundaries" {
