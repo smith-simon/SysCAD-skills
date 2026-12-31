@@ -79,7 +79,7 @@ it says nothing about convergence). Read its JSON:
   sender and the script reach an unauthorized instance. The user accepted this
   **only for read-only `ReportTags`/`ReportConditions` reports** (spec #1,
   Application control). It does **not** cover tag writes, solves, saves or any
-  other state-changing command; the helper's dispatch path refuses those. The
+  other state-changing command; `dispatch_script` refuses those. The
   defence is detection: process checks before and after, values bound to the
   project and build in the same report, and on a detected change
   `uncertain`, every value withheld and the block retained. Always tell the
@@ -97,6 +97,47 @@ Every command line is validated (one `Name(...)` per physical line, no control
 or line-separator characters) against the allowed list in spec #1 before
 dispatch; anything else is refused. The helper only reads. Do not use `--send`, COM
 `Dispatch`, or GUI control.
+
+## Set, solve, restore and save (#37): blocked
+
+Do not set tags, solve, restore or save through the helper. Spec #1 allows these
+(`SetTag(s)`, `Solve`/`SolveUntil*`, `SaveScenario`, and the asked-every-time
+`SaveProject`, `RestartHistorian`, `LoadScenario`), but the documented
+`--sendrequired` cannot be bound to the authorized SysCAD process, and the user
+accepted that restart race only for read-only `ReportTags`/`ReportConditions`.
+`dispatch_script` therefore refuses every other command, and no helper command
+dispatches a state-changing script. Do not write your own `--sendrequired` call,
+use COM or GUI control to get around it. Tell the user it is blocked, and why.
+A verified binding (for example `--title` with a title the user set when
+starting SysCAD, proven by a live test) would be needed to lift it.
+
+Classify a script before proposing it. This never contacts SysCAD:
+
+```
+python scripts/live_control.py check-script --mode <ProBal|Dynamic> --script <file.ssc>
+```
+
+- `refused`: `LoadProject`, `CloseProject`, `Exit`, `ExecuteMacro`, `StartSolve`,
+  `StopSolve`, the `Wait*` commands, anything unlisted, `Solve()` on Dynamic, or a report
+  to a file that already exists. Refused before any dispatch.
+- `blocked`: allowed by the spec but not dispatchable (above). The JSON lists
+  `asked_every_time` commands with their warnings and the other `warnings`. Show
+  both when telling the user what would have been needed.
+- `read-only`: only report commands to new files; use `report-tags`.
+
+When a state-changing request is eventually allowed, the authorization request
+must say that restoring values may not undo an action (buttons, reset-all,
+ownership switches, PGM/PID overrides), that Dynamic restore does not restore
+simulation time or inventories, and, for a save, that no backup is made and old
+database revisions may be pruned. `SaveProject`, `RestartHistorian`,
+`LoadScenario` and overwriting `SaveScenario` are asked every time; a SysCAD
+restart means asking again.
+
+General messages: ask for them from an available SysCAD screenshot or native
+log; if neither is available or readable, ask the user to provide them.
+`ReportConditions` exports only Conditions. After a script error, later lines
+(including a restore) may not have run: read back what was applied before
+anything else.
 
 ## Not verified (live assumptions, UNVERIFIED)
 
