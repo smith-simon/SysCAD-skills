@@ -135,6 +135,12 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   Scripts, readbacks and saved connection records are retained outside git in
   `C:\SysCAD-TestRuns\issue-27-water-live-2d960a937fa94c4b8dc2e41dd0a963df`;
   the native Links and flowsheet were observed in the Copilot session.
+  At slot release the open project was
+  `C:\SysCAD-TestRuns\issue-27-water-live-2d960a937fa94c4b8dc2e41dd0a963df\Examples\02 Features\Water Treatment (Demand) Example.spf\Project.spj`.
+  The last readback was `Ready`; both scripts reached their final markers and
+  no further script was dispatched. The copy and evidence were retained, with
+  no cleanup performed. Do not remove the copy while it is open; any later
+  project handling requires the appropriate authorization and live slot.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
