@@ -39,13 +39,22 @@ marker appearing, with no writer still holding the marker or tag report open
 it says nothing about convergence). Read its JSON:
 
 - `refused` / `needs-authorization`: explain and stop; do not work around it.
+- `blocked`: another script is in progress, or an earlier one is unresolved
+  (timeout, failure or interruption). Nothing was dispatched. A timeout does
+  not cancel the original script, so never retry. Locks are per SysCAD instance
+  and shared by all helper processes and Copilot sessions. Only after the
+  **user** says they checked SysCAD (no script running, solver idle) may you run
+  `python scripts/live_control.py clear-block --live-authorized <auth.json>
+  --copilot-session <id> --user-verified-idle "<what they checked>"`, which
+  never dispatches. Never clear it on your own or after a wait.
 - `project-mismatch`: tell the user the loaded project differs from the
   workspace one; take no further action.
-- `timeout`: the marker never appeared; report it, do not resubmit or kill SysCAD.
+- `timeout`: the marker never appeared; the script may still be running and the
+  instance is now blocked. Report it, do not resubmit or kill SysCAD.
 - `uncertain`: the sender timed out or failed, completion of the report could
   not be established (a file still open, or closure not checkable), or the
-  report could not be read; the script may or may not have run. Report it as
-  uncertain, do not resubmit or kill SysCAD.
+  report could not be read; the script may or may not have run, and the
+  instance is now blocked. Report it as uncertain, do not resubmit or kill SysCAD.
 - `warnings`: pass on an untested-build warning. Below 139.37057 is refused.
 - A tag with status `failed` is blank, missing or returned error-like text
   (the helper returns the raw text in `error`; SysCAD's error format is
@@ -56,10 +65,19 @@ or line-separator characters) against the allowed list in spec #1 before
 dispatch; anything else is refused. The helper only reads. Do not use `--send`, COM
 `Dispatch`, or GUI control.
 
-## Not verified
+## Not verified (live assumptions, UNVERIFIED)
 
-The in-flight `Solving` state and OPC notifications are unverified
-(see [issue #35 evidence](../../docs/issue-35-live-spike.md)); a `Ready` readback
-says nothing about what happened during a solve. The `ReportTags` output layout
-the helper parses (`Tag,Value` rows) is assumed from the tag-exchange notes and
-has not been confirmed against live SysCAD.
+Nothing here has been tested against live SysCAD; the helper is tested only
+against a mocked boundary. Treat each as an assumption until a live test confirms it:
+
+- SysCAD's report writer keeps the file open until it has finished, so a
+  closed file means a complete report (basis of the Windows exclusive-open check).
+- Commands in a script run sequentially, so the final `ReportConditions` marker
+  appearing means the earlier `ReportTags` finished.
+- The `ReportTags` output layout (`Tag,Value` rows, blank value for an unknown
+  tag) comes from the tag-exchange notes; error-like text is detected by a heuristic.
+- Process discovery, `--sendrequired --script` dispatch and the one-script lock
+  (a lock file cannot see a script started outside this helper).
+- The in-flight `Solving` state and OPC notifications are unverified
+  (see [issue #35 evidence](../../docs/issue-35-live-spike.md)); a `Ready` readback
+  says nothing about what happened during a solve.

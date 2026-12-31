@@ -12,6 +12,7 @@ The flag is a safeguard, not a security boundary. This helper never starts SysCA
 """
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -47,6 +48,12 @@ class DispatchError(Exception):
 
 class Uncertain(Exception):
     pass
+
+
+class Blocked(Exception):
+    def __init__(self, info):
+        super().__init__("instance blocked")
+        self.info = info
 
 
 def check_command(line):
@@ -202,42 +209,127 @@ def _build(version):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def _read_tags(boundary, instance, run_dir, tags, timeout):
-    """Dispatch one script and wait for its final marker. None means the marker never appeared."""
-    lines, output, marker = _report_script(run_dir, tags)
+def _lock_path(state_dir, instance):
+    key = hashlib.sha256(f"{instance['pid']}|{instance['started']}".encode()).hexdigest()[:16]
+    return os.path.join(state_dir, f"instance-{key}.lock")
+
+
+def _read_lock(path):
     try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"state": "unreadable"}
+
+
+def _write_lock(path, info):
+    with open(path, "w") as f:
+        json.dump(info, f)
+
+
+def _acquire(path, info):
+    """Atomically claim the SysCAD instance (O_EXCL), shared by every helper process using this
+    state dir. Any existing lock blocks: a script may still be running or its outcome is unknown."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise Blocked(_read_lock(path))
+    with os.fdopen(fd, "w") as f:
+        json.dump({"state": "running", **info}, f)
+
+
+def _read_tags(boundary, instance, run_dir, tags, timeout, state_dir, copilot_session):
+    """Dispatch one script and wait for its final marker. None means the marker never appeared.
+
+    The instance stays locked unless the script is refused before dispatch or completes cleanly;
+    a timeout, failure or interruption leaves it blocked until a person verifies SysCAD is idle.
+    """
+    lock = _lock_path(state_dir, instance)
+    _acquire(lock, {"copilot_session": copilot_session, "helper_pid": os.getpid(), "tags": tags[:5],
+                    "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+
+    def unresolved(reason):
+        _write_lock(lock, {**_read_lock(lock), "state": "uncertain", "reason": reason})
+
+    try:
+        lines, output, marker = _report_script(run_dir, tags)
         dispatch_script(boundary, instance, run_dir, lines)
+    except Refused:
+        os.remove(lock)  # nothing was dispatched
+        raise
     except (DispatchTimeout, DispatchError) as e:
+        unresolved(str(e))
         raise Uncertain(f"{e}; the script may or may not be running in SysCAD")
     if not boundary.wait_for_report(marker, timeout):
+        unresolved("final marker never appeared; the script may still be running")
         return None
     # The marker shows the last command ran; the tag report must also be closed before it is read.
     if not boundary.wait_for_report(output, timeout):
+        unresolved("tag report still open or missing after the marker appeared")
         raise Uncertain("tag report still open or missing after the final marker appeared")
-    return _read_report(output)
+    try:
+        values = _read_report(output)
+    except Uncertain as e:
+        unresolved(str(e))
+        raise
+    os.remove(lock)
+    return values
 
 
-def report_tags(boundary, tags, run_dir, workspace_project, authorization, copilot_session, timeout=120):
+def _authorized_instance(boundary, authorization, copilot_session):
+    """Return (instance, None) or (None, refusal result)."""
+    if not authorization:
+        return None, {"status": "refused", "reason": "no Live authorization flag; ask the user first"}
+    found = boundary.instances()
+    if not found:
+        return None, {"status": "refused", "reason": "SysCAD is not running; this helper never starts it"}
+    if len(found) > 1:
+        return None, {"status": "refused",
+                      "reason": f"{len(found)} SysCAD instances are open; exactly one is required"}
+    inst = found[0]
+    if (authorization.get("copilot_session") != copilot_session
+            or authorization.get("syscad_pid") != inst["pid"]
+            or authorization.get("syscad_started") != inst["started"]):
+        return None, {"status": "needs-authorization",
+                      "reason": "Copilot session or SysCAD session differs from the authorized one"}
+    return inst, None
+
+
+def clear_block(boundary, authorization, copilot_session, state_dir, verified_idle):
+    """Clear an unresolved-script block after a person has verified SysCAD is idle.
+
+    Never dispatches, times out and retries, kills or restarts anything. `verified_idle` is the
+    person's statement of what they checked (for example the SysCAD window shows no script
+    running and the solver idle); it is recorded and cannot be empty.
+    """
+    inst, refusal = _authorized_instance(boundary, authorization, copilot_session)
+    if refusal:
+        return refusal
+    if not (verified_idle or "").strip():
+        return {"status": "refused", "reason": "clearing needs the user's stated verification that "
+                                               "SysCAD is idle and no script is running"}
+    lock = _lock_path(state_dir, inst)
+    if not os.path.exists(lock):
+        return {"status": "nothing-to-clear"}
+    previous = _read_lock(lock)
+    os.remove(lock)
+    return {"status": "cleared", "previous": previous, "verified_idle": verified_idle}
+
+
+def report_tags(boundary, tags, run_dir, workspace_project, authorization, copilot_session,
+                state_dir, timeout=120):
     def result(status, **kw):
         return {"status": status, **kw}
 
-    if not authorization:
-        return result("refused", reason="no Live authorization flag; ask the user first")
     try:
-        found = boundary.instances()
-        if not found:
-            return result("refused", reason="SysCAD is not running; this helper never starts it")
-        if len(found) > 1:
-            return result("refused", reason=f"{len(found)} SysCAD instances are open; exactly one is required")
-        inst = found[0]
-        if (authorization.get("copilot_session") != copilot_session
-                or authorization.get("syscad_pid") != inst["pid"]
-                or authorization.get("syscad_started") != inst["started"]):
-            return result("needs-authorization",
-                          reason="Copilot session or SysCAD session differs from the authorized one")
+        inst, refusal = _authorized_instance(boundary, authorization, copilot_session)
+        if refusal:
+            return refusal
 
         identity = _read_tags(boundary, inst, run_dir,
-                              ["PlantModel.System.PrjFile", "PlantModel.System.Version"], timeout)
+                              ["PlantModel.System.PrjFile", "PlantModel.System.Version"], timeout,
+                              state_dir, copilot_session)
         if identity is None:
             return result("timeout", reason="identity report not complete; not resubmitted")
         loaded = identity.get("PlantModel.System.PrjFile", "")
@@ -255,13 +347,17 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
         warnings = [] if build == TESTED_BUILD else [
             f"build {version} is untested; tested on {TESTED_BUILD[0]}.{TESTED_BUILD[1]}"]
 
-        values = _read_tags(boundary, inst, run_dir, tags, timeout)
+        values = _read_tags(boundary, inst, run_dir, tags, timeout, state_dir, copilot_session)
         if values is None:
-            return result("timeout", reason="tag report not complete; not resubmitted")
+            return result("timeout", reason="tag report not complete; not resubmitted; instance blocked")
     except Refused as e:
         return result("refused", reason=str(e))
+    except Blocked as e:
+        return result("blocked", lock=e.info,
+                      reason="another script is in progress, or an earlier script is unresolved "
+                             "(timeout, failure or interruption); nothing was dispatched")
     except Uncertain as e:
-        return result("uncertain", reason=f"{e}; not resubmitted, SysCAD not touched")
+        return result("uncertain", reason=f"{e}; not resubmitted, SysCAD not touched; instance blocked")
 
     out = {}
     for t in tags:
@@ -275,6 +371,10 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
     return result("ok", build=version, loaded_project=loaded, warnings=warnings, tags=out)
 
 
+def default_state_dir():
+    return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "syscad-skills", "live-state")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -286,15 +386,25 @@ def main(argv=None):
     p.add_argument("--tags", nargs="+", required=True)
     p.add_argument("--timeout", type=float, default=120, help="seconds to wait for each script's marker")
     p.add_argument("--dispatch-timeout", type=float, default=30, help="seconds to wait for the sender to return")
+    p.add_argument("--state-dir", default=default_state_dir(), help="shared lock directory (all sessions)")
+    c = sub.add_parser("clear-block", help="after the USER has verified SysCAD is idle; never dispatches")
+    c.add_argument("--live-authorized")
+    c.add_argument("--copilot-session", required=True)
+    c.add_argument("--user-verified-idle", required=True, help="what the user checked")
+    c.add_argument("--state-dir", default=default_state_dir())
     a = ap.parse_args(argv)
 
     auth = None
     if a.live_authorized:
         with open(a.live_authorized) as f:
             auth = json.load(f)
+    if a.command == "clear-block":
+        r = clear_block(SysCADBoundary(), auth, a.copilot_session, a.state_dir, a.user_verified_idle)
+        print(json.dumps(r, indent=2))
+        return 0 if r["status"] in ("cleared", "nothing-to-clear") else 1
     os.makedirs(a.run_dir, exist_ok=True)
     r = report_tags(SysCADBoundary(a.dispatch_timeout), a.tags, a.run_dir, a.project, auth,
-                    a.copilot_session, a.timeout)
+                    a.copilot_session, a.state_dir, a.timeout)
     print(json.dumps(r, indent=2))
     return 0 if r["status"] == "ok" else 1
 

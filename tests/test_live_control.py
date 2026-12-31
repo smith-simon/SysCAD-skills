@@ -1,13 +1,15 @@
 import csv
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(REPO, "scripts"))
 import live_control as lc
 
 PROJECT = r"C:\Work\Plant.spf\Project.spj"
@@ -63,9 +65,10 @@ class LiveReportTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def run_report(self, boundary, tags=("Feed.Qm (t/h)",), auth=GOOD_AUTH, session="cs1",
-                   workspace=PROJECT):
+                   workspace=PROJECT, state=None):
+        state = state or tempfile.mkdtemp(dir=self.tmp.name)
         return lc.report_tags(boundary, list(tags), run_dir=self.tmp.name, workspace_project=workspace,
-                              authorization=auth, copilot_session=session, timeout=1)
+                              authorization=auth, copilot_session=session, timeout=1, state_dir=state)
 
     def test_refuses_without_authorization(self):
         b = FakeBoundary()
@@ -218,6 +221,101 @@ class SysCADBoundaryDispatchTests(unittest.TestCase):
                                                               os.path.join(d, "s.ssc"))
 
 
+class OneScriptAtATimeTests(unittest.TestCase):
+    """Serialization is per SysCAD instance, shared by every helper process via the state dir."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+
+    def call(self, boundary, auth=GOOD_AUTH, state=None, tags=("Feed.Qm (t/h)",)):
+        return lc.report_tags(boundary, list(tags), run_dir=tempfile.mkdtemp(dir=self.tmp.name),
+                              workspace_project=PROJECT, authorization=auth, copilot_session="cs1",
+                              timeout=1, state_dir=state or self.state)
+
+    def test_concurrent_call_is_blocked_while_a_script_is_in_flight(self):
+        inner = []
+
+        class Reentrant(FakeBoundary):
+            def dispatch(boundary, exe, script_path):
+                if not inner:
+                    inner.append(self.call(other))
+                super().dispatch(exe, script_path)
+        other = FakeBoundary()
+        r = self.call(Reentrant(values={"Feed.Qm (t/h)": "1"}))
+        self.assertEqual(r["status"], "ok")
+        self.assertEqual(inner[0]["status"], "blocked")
+        self.assertEqual(other.dispatched, [])
+
+    def test_successful_and_refused_calls_release_the_instance(self):
+        self.assertEqual(self.call(FakeBoundary(), tags=["bad\nname"])["status"], "refused")
+        self.assertEqual(self.call(FakeBoundary(values={"Feed.Qm (t/h)": "1"}))["status"], "ok")
+        self.assertEqual(self.call(FakeBoundary(values={"Feed.Qm (t/h)": "1"}))["status"], "ok")
+
+    def test_unresolved_timeouts_block_later_calls_without_dispatch(self):
+        for first in (FakeBoundary(dispatch_error=lc.DispatchTimeout("slow")),
+                      FakeBoundary(complete=False)):
+            state = tempfile.mkdtemp(dir=self.tmp.name)
+            self.assertIn(self.call(first, state=state)["status"], ("uncertain", "timeout"))
+            later = FakeBoundary(values={"Feed.Qm (t/h)": "1"})
+            r = self.call(later, state=state)
+            self.assertEqual(r["status"], "blocked")
+            self.assertIn("unresolved", r["reason"])
+            self.assertEqual(later.dispatched, [])
+
+    def test_block_survives_the_helper_process_and_applies_across_run_dirs(self):
+        code = ("import sys; sys.path[:0]=[r'%s', r'%s']\n"
+                "import tests.test_live_control as t, live_control as lc, tempfile\n"
+                "r = lc.report_tags(t.FakeBoundary(dispatch_error=lc.DispatchTimeout('x')), ['A (t/h)'],\n"
+                "    run_dir=tempfile.mkdtemp(), workspace_project=t.PROJECT, authorization=t.GOOD_AUTH,\n"
+                "    copilot_session='cs1', timeout=1, state_dir=r'%s')\n"
+                "print(r['status'])\n") % (REPO, os.path.join(REPO, "scripts"), self.state)
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), "uncertain", out.stderr)
+        later = FakeBoundary(values={"Feed.Qm (t/h)": "1"})
+        self.assertEqual(self.call(later)["status"], "blocked")
+        self.assertEqual(later.dispatched, [])
+
+    def test_interrupted_dispatch_stays_blocked(self):
+        class Interrupted(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.call(Interrupted())
+        later = FakeBoundary()
+        self.assertEqual(self.call(later)["status"], "blocked")
+        self.assertEqual(later.dispatched, [])
+
+    def block(self):
+        self.call(FakeBoundary(dispatch_error=lc.DispatchTimeout("slow")))
+
+    def clear(self, boundary=None, auth=GOOD_AUTH, verified="Watched SysCAD: no script running, solver idle"):
+        return lc.clear_block(boundary or FakeBoundary(), auth, "cs1", self.state, verified)
+
+    def test_clearing_a_block_needs_explicit_verification_and_valid_authorization(self):
+        self.block()
+        for kwargs in ({"verified": ""}, {"verified": "   "}, {"auth": None},
+                       {"auth": dict(GOOD_AUTH, syscad_pid=99)}):
+            self.assertIn(self.clear(**kwargs)["status"], ("refused", "needs-authorization"), kwargs)
+        self.assertEqual(self.call(FakeBoundary())["status"], "blocked")
+        self.assertEqual(self.clear()["status"], "cleared")
+        self.assertEqual(self.call(FakeBoundary(values={"Feed.Qm (t/h)": "1"}))["status"], "ok")
+
+    def test_clearing_never_dispatches(self):
+        self.block()
+        b = FakeBoundary()
+        self.clear(boundary=b)
+        self.assertEqual(b.dispatched, [])
+
+    def test_new_syscad_instance_is_not_blocked_by_the_old_one(self):
+        self.block()
+        new = dict(INSTANCE, pid=11)
+        r = self.call(FakeBoundary(instances=[new], values={"Feed.Qm (t/h)": "1"}),
+                      auth=dict(GOOD_AUTH, syscad_pid=11))
+        self.assertEqual(r["status"], "ok")
+
+
 class WaitForClosedFileTests(unittest.TestCase):
     def test_file_is_complete_only_when_no_writer_has_it_open(self):
         with tempfile.TemporaryDirectory() as d:
@@ -247,7 +345,8 @@ class ReportCompletionTests(unittest.TestCase):
                 return "done-" in os.path.basename(path)
         with tempfile.TemporaryDirectory() as d:
             r = lc.report_tags(ReportStillOpen(), ["Feed.Qm (t/h)"], run_dir=d, workspace_project=PROJECT,
-                               authorization=GOOD_AUTH, copilot_session="cs1", timeout=1)
+                               authorization=GOOD_AUTH, copilot_session="cs1", timeout=1,
+                               state_dir=os.path.join(d, "state"))
         self.assertEqual(r["status"], "uncertain")
 
 
@@ -259,7 +358,7 @@ class ErrorResponseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             r = lc.report_tags(FakeBoundary(values=values), list(values), run_dir=d,
                                workspace_project=PROJECT, authorization=GOOD_AUTH,
-                               copilot_session="cs1", timeout=1)
+                               copilot_session="cs1", timeout=1, state_dir=os.path.join(d, "state"))
         tags = r["tags"]
         for t in "ABCDE":
             self.assertEqual(tags[f"{t} (t/h)"]["status"], "failed", t)
