@@ -63,7 +63,7 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 
 - | Issue #1 task | Selected coverage | Live status |
   |---|---|---|
-  | Inspect ProBal units and flows | Cooling Tower Example | Planned; not live-verified |
+  | Inspect ProBal units and flows | Cooling Tower Example | Saved connectivity checked; native comparison blocked after the heat-off load/readback script timed out |
   | Read project solver mode and Cfg | Cooling Tower, Dynamic Plant and Foundry projects | Copied Cooling Tower: ProBal, last-saved 139.37009, `$Prj\..\CfgFiles\General Example.cfg`; copied Dynamic Plant: Dynamic, last-saved 139.30115. Configured paths exist; not live-verified |
   | Read reactions, equations and extents | Cooling Tower and Dynamic Plant reaction files | File presence only; live verification remains |
   | PGM and Model Procedure editing | Water Treatment and Planning PGM; Foundry Model Procedure | Generated PGM include compiled in both modes; standalone PGM, execution and Model Procedure compilation remain unverified |
@@ -84,6 +84,31 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   `CT_001` feed and outlet endpoint pairs, and the database hash was unchanged.
   Its `Project.spj` records build `139.37009`. This is saved-record evidence,
   not verification of the full flow paths or agreement with live SysCAD.
+- On 2026-12-31, #27 repeated that query on a fresh copy at
+  `C:\SysCAD-TestRuns\issue-27-preflight-fa093a8e8c1e49c780025c206b37aa9d`;
+  the same six endpoint pairs were present among 30 connection records and
+  the database hash was unchanged. The copied `Project.spj` and active
+  `General Example.cfg` both set `HeatCalculations=On`. Energy Balance was
+  unavailable on the test seat, so the live-test protocol blocked loading
+  this project. The project was not loaded, solved or saved, and its settings
+  were not changed. Native agreement remains unverified; this preflight does
+  not establish what would happen if the project were loaded.
+- In a later exclusive slot on 2026-12-31, the user approved changing
+  `HeatCalculations=Off` in another private Cooling Tower `Project.spj`.
+  Before dispatch, the only change to that file was verified against its
+  backup; the private Cfg was not edited. The saved query found six `CT_001`
+  endpoint pairs at revision 15. Before the switch, SysCAD 139.37100 reported Planning
+  Example, `Ready`, 0 errors and 16 warnings. A single maintainer
+  `LoadProject` and readback script returned sender exit 0 but neither the
+  identity report nor its final Conditions marker appeared within 90 seconds.
+  The script was not retried; no solve or save was issued. The loaded project,
+  script completion, and Cooling Tower error/warning state are unknown, so the
+  native connectivity comparison remains blocked. The slot was released with
+  the coordinator warned that SysCAD state needs assessment. Evidence is in
+  `C:\SysCAD-TestRuns\issue-27-native-84fc1157573346ca94780d0af49c0eda`.
+- After the timeout, the user inspected SysCAD and reported that it was idle,
+  safe for a new script, and had no project loaded. This later human assessment
+  does not establish why the marker was absent or verify Cooling Tower connectivity.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
