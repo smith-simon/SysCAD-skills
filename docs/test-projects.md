@@ -63,6 +63,11 @@ Do not modify the installed `C:\SysCAD139\Examples` or
 - Live acceptance requires the maintainer's full licence and SysCAD build
   `139.37100`; this repository does not infer licence availability or verify live
   behaviour.
+- For #27, the documented connection query was checked read-only against the
+  copied Cooling Tower Example: saved revision 15 contains all six expected
+  `CT_001` feed and outlet endpoint pairs, and the database hash was unchanged.
+  Its `Project.spj` records build `139.37009`. This is saved-record evidence,
+  not verification of the full flow paths or agreement with live SysCAD.
 - The exact live result for a test must be confirmed in the relevant SysCAD
   session. Remaining coverage gaps must be recorded against the acceptance tasks
   rather than assumed from file presence.
