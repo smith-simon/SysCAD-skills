@@ -4,9 +4,10 @@ These are the packaged SysCAD examples used for live test work. They are copied 
 the repository, opened only as working copies, and restored from the installation.
 
 The Issue #35 live-control spike results are recorded in
-[issue-35-live-spike.md](issue-35-live-spike.md). The read-only live test used
-a dedicated Planning Example copy with `HeatCalculations=Off`; no solve or
-project save was performed.
+[issue-35-live-spike.md](issue-35-live-spike.md). An initial read-only test used
+a dedicated Planning Example copy with `HeatCalculations=Off`. A later
+authorized bounded solve used another isolated Planning Example copy; neither
+test saved the project.
 The PGM include load checks for issue #34 are recorded in
 [issue-34-pgm-live-validation.md](issue-34-pgm-live-validation.md).
 
