@@ -163,7 +163,7 @@ def dispatch_script(boundary, instance, run_dir, lines):
     """Check every command, then dispatch one script. Nothing is dispatched if any line is refused."""
     for line in lines:
         check_command(line)
-    path = os.path.join(run_dir, f"script-{uuid.uuid4().hex}.ssc")
+    path = os.path.join(os.path.abspath(run_dir), f"script-{uuid.uuid4().hex}.ssc")
     with open(path, "w", newline="") as f:
         f.write("\n".join(lines) + "\n")
     boundary.dispatch(instance["exe"], path)
@@ -176,6 +176,7 @@ def _report_script(run_dir, tags):
         if any(ord(c) < 32 or c in '"\x7f\x85\u2028\u2029' for c in t):
             raise Refused(f"tag name not accepted: {t!r}")
     token = uuid.uuid4().hex
+    run_dir = os.path.abspath(run_dir)  # SysCAD's working directory is not ours: every path is absolute
     template = os.path.join(run_dir, f"template-{token}.csv")
     output = os.path.join(run_dir, f"report-{token}.csv")
     marker = os.path.join(run_dir, f"done-{token}.csv")

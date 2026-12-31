@@ -421,6 +421,49 @@ class LockNamespaceAndOwnerTests(unittest.TestCase):
         self.assertEqual(r["status"], "refused")
 
 
+class RelativeRunDirTests(unittest.TestCase):
+    def test_relative_run_dir_still_dispatches_absolute_script_report_and_marker_paths(self):
+        paths = []
+
+        class Recording(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                paths.append(script_path)
+                with open(script_path) as f:
+                    paths.extend(p.strip().strip('"') for line in f.read().splitlines()
+                                 for p in line[line.index("(") + 1:-1].split(",") if p.strip().strip('"') != "TagList")
+                super().dispatch(exe, script_path)
+        with tempfile.TemporaryDirectory() as d:
+            old = os.getcwd()
+            os.chdir(d)
+            try:
+                os.makedirs("rel", exist_ok=True)
+                r = lc.report_tags(Recording(values={"A (t/h)": "1"}), ["A (t/h)"], run_dir="rel",
+                                   workspace_project=PROJECT, authorization=GOOD_AUTH,
+                                   copilot_session="cs1", timeout=1, state_dir=os.path.join(d, "state"))
+            finally:
+                os.chdir(old)
+        self.assertEqual(r["status"], "ok")
+        self.assertTrue(paths)
+        for p in paths:
+            self.assertTrue(os.path.isabs(p), p)
+
+    def test_dispatch_script_never_hands_the_sender_a_relative_path(self):
+        seen = []
+
+        class Recording(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                seen.append(script_path)
+        with tempfile.TemporaryDirectory() as d:
+            old = os.getcwd()
+            os.chdir(d)
+            try:
+                os.makedirs("rel")
+                lc.dispatch_script(Recording(), INSTANCE, "rel", ['ReportConditions("C:\\x\\m.csv")'])
+            finally:
+                os.chdir(old)
+        self.assertTrue(os.path.isabs(seen[0]), seen)
+
+
 class WaitForClosedFileTests(unittest.TestCase):
     def test_file_is_complete_only_when_no_writer_has_it_open(self):
         with tempfile.TemporaryDirectory() as d:
