@@ -293,6 +293,28 @@ Describe "syscad-clarify packaging" {
         }
     }
 
+    It "keeps partially observed compound claims unverified" {
+        $evidence = Get-Content -Raw $script:evidencePath
+        $section = [regex]::Match(
+            $evidence,
+            '(?ms)^## 139\.37100 Re-verification Register\r?\n.*?(?=^## |\z)'
+        ).Value
+        $rows = @($section -split "\r?\n" | Where-Object {
+            $_ -match '^\| [a-z][a-z0-9-]+ \|'
+        })
+        $expected = @{
+            "tag-dropdown-values" = '(?i)PGM.*not.*(?:read|verified)'
+            "command-script-one-command-per-line" = '(?i)separate.*lines.*not.*(?:prove|establish).*(?:only one|requirement)'
+        }
+
+        foreach ($id in $expected.Keys) {
+            $row = $rows | Where-Object { $_ -match "^\| $([regex]::Escape($id)) \|" }
+            $cells = @($row.Trim("|").Split("|") | ForEach-Object { $_.Trim() })
+            $cells[3] | Should Be "Unverified on 139.37100"
+            $cells[4] | Should Match $expected[$id]
+        }
+    }
+
     It "states the agreed live-action and file-editing boundaries" {
         $policy = Get-Content -Raw (Join-Path $script:knowledgePath "authority.md")
 
