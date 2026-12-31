@@ -11,6 +11,14 @@ Describe "live tag reporting (mocked live boundary)" {
         } finally { Pop-Location }
     }
 
+    It "keeps state-changing live actions blocked and documents the asked-every-time rules" {
+        $skill = Get-Content -Raw (Join-Path $script:repoRoot "skills\syscad-application-control\SKILL.md")
+        $skill | Should Match "(?s)Set, solve, restore and save \(#37\): blocked"
+        $skill | Should Match "restoring values may not undo an action"
+        $skill | Should Match "no backup is made"
+        $skill | Should Match "ReportConditions. exports only Conditions"
+    }
+
     It "registers the application-control skill with matching name" {
         $plugin = Get-Content -Raw (Join-Path $script:repoRoot ".github\plugin\plugin.json") | ConvertFrom-Json
         ($plugin.skills -contains "./skills/syscad-application-control") | Should Be $true
