@@ -13,6 +13,7 @@
     "process-model"
   ],
   "skills": [
-    "./skills/syscad-inspect-project"
+    "./skills/syscad-inspect-project",
+    "./skills/syscad-clarify"
   ]
 }

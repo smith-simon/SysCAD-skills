@@ -1,0 +1,77 @@
+# Reactions
+
+## Reactions
+
+SysCAD reactions define how species transform within a unit. They are written as text files (`.rct`) using SysCAD's reaction syntax and linked to unit models via the **Reaction Block (RB)** sub-model.
+
+Reactions can specify:
+- Stoichiometry (reactants → products)
+- Extent method and reference species, such as fractional conversion or a requested amount; verify supported methods on the actual RB
+- Heat of reaction (calculated from species data or user-overridden)
+
+Reaction files commonly use the project's `Reactions/` folder; resolve the
+actual linked file instead of assuming that location.
+
+### Native File Format
+
+Use the Reaction Editor or the official
+[RCT text format](https://help.syscad.net/Reaction_File_(RCT)_Text_Format).
+PGM bracket syntax is not automatically valid inside a reaction file. Preserve
+the actual format/version, reaction ordering, species spelling and existing
+extent method. A minimal format-4 illustration is:
+
+```text
+format:4
+
+Reactions:
+
+1 H2O(l) = 1 H2O(g)
+ Extent : Fraction H2O(l) = 0.01
+
+End
+```
+
+This illustrates a fraction referenced to a named species, not a recommended
+evaporation model or calibrated operating value. Check species selection and
+energy treatment before use. Do not copy heat-of-reaction overrides from an
+unrelated project. This documentation example is not a new model validation.
+
+### Extent, Order And Availability
+
+Inspect the existing reaction's method and reference species. Fractional
+conversion, requested mass/moles, rate and other methods do not share a single
+unit/basis. Do not treat every extent as a number in `[0,1]` or equate file
+fractions with percentage displays.
+
+Record requested versus achieved conversion, limiting species, locked-up
+material, reaction order and sequential/simultaneous settings. For control,
+copy the exact live writable reaction property and units, identify its owner
+and check readback. Do not invent a `RB.Rqd[Name]` path or assume arbitrary tag
+expressions can be embedded in the file.
+
+### Chemistry And Energy Checks
+
+- Verify elemental/charge balance as appropriate, phases, molecular basis and
+  real species availability. Inspect any deliberate source/sink terms.
+- A kinetic rate constant is not a conversion. Include the residence-time,
+  reaction-order and integration model with consistent units. An Arrhenius
+  calculation requires absolute temperature and a validated parameter basis.
+- Inspect heat-of-reaction reference species, mass/molar basis, reference
+  temperature/pressure and sign convention. Avoid double-counting latent heat
+  or heat supplied by other submodels. Verify energy only when it is enabled.
+- Check pre/post-reaction boundaries and how products, dissolved reagent and
+  water return through recycles. Slow numerical settling does not prove a
+  kinetic mechanism.
+
+### Safe Change And Validation
+
+1. Establish the active species database/CFG and actual linked `.rct` path.
+2. Follow [authority](../authority.md): the user makes species-basis changes;
+   requested `.rct` edits do not need an additional preview or approval.
+3. Edit the requested reaction text using the documented format. Source-only
+  work may finish with static checks and explicit native-validation limits.
+4. When native testing is in the approved scope, verify the linked RB loaded
+  the change, inspect messages and test relevant reaction/energy boundaries.
+  Scale recycle and edge-case checks to the change; do not start an unapproved solve.
+5. Restore approved test inputs without overwriting newer user changes.
+  An editor save alone cannot establish valid chemistry.

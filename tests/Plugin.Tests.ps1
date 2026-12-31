@@ -43,3 +43,179 @@ Describe "syscad plugin packaging" {
         $readme | Should Match "Python 3\.11\+"
     }
 }
+
+Describe "syscad-clarify packaging" {
+    BeforeAll {
+        $script:repoRoot = Join-Path $PSScriptRoot ".."
+        $script:pluginPath = Join-Path $script:repoRoot ".github\plugin\plugin.json"
+        $script:skillPath = Join-Path $script:repoRoot "skills\syscad-clarify\SKILL.md"
+        $script:notesPath = Join-Path $script:repoRoot "skills\syscad-clarify\NOTES.md"
+        $script:knowledgePath = Join-Path $script:repoRoot "knowledge"
+        $script:inspectSkillPath = Join-Path $script:repoRoot "skills\syscad-inspect-project\SKILL.md"
+        $script:readmePath = Join-Path $script:repoRoot "README.md"
+    }
+
+    It "registers syscad-clarify in the plugin manifest" {
+        Test-Path $script:pluginPath | Should Be $true
+
+        $plugin = Get-Content -Raw $script:pluginPath | ConvertFrom-Json
+        ($plugin.skills -contains "./skills/syscad-clarify") | Should Be $true
+    }
+
+    It "uses syscad-clarify as both the skill directory and skill name" {
+        Test-Path $script:skillPath | Should Be $true
+
+        $skill = Get-Content -Raw $script:skillPath
+        $skill | Should Match "(?m)^name:\s*syscad-clarify\s*$"
+        $skill | Should Match "(?m)^#\s+"
+        $skill | Should Match "(?i)answer"
+    }
+
+    It "documents local-first and official-help behaviour" {
+        $skill = Get-Content -Raw $script:skillPath
+
+        $skill | Should Match "(?i)local notes"
+        $skill | Should Match "(?i)official"
+        $skill | Should Match "(?i)build"
+        $evidence = Get-Content -Raw (Join-Path $script:knowledgePath "evidence.md")
+        $evidence | Should Match "(?i)unconfirmed mismatch"
+        $skill | Should Match "(?i)web"
+    }
+
+    It "routes questions to the shared topic notes" {
+        Test-Path $script:notesPath | Should Be $true
+
+        $notes = Get-Content -Raw $script:notesPath
+        $notes | Should Match "(?i)PGM language"
+        $notes | Should Match "(?i)Project"
+        $notes | Should Match "(?i)Reports"
+        $notes | Should Match "(?i)Automation"
+        $notes | Should Match "(?i)Species"
+        $notes | Should Match "(?i)Convergence"
+        $notes | Should Match "(?i)Dynamic"
+    }
+
+    It "bundles the approved shared knowledge topics" {
+        Test-Path $script:knowledgePath | Should Be $true
+
+        $topicFiles = @(
+            "authority.md", "evidence.md",
+            "project\files-and-configuration.md", "project\database-and-inspection.md",
+            "project\file-editing-and-dependencies.md", "project\construction-and-handoff.md",
+            "pgm\language.md", "pgm\tags-and-units.md",
+            "pgm\execution-and-includes.md", "pgm\examples.md",
+            "chemistry\species.md", "chemistry\reactions.md",
+            "models\general-and-control.md", "models\separation-and-washing.md",
+            "models\comminution-and-classification.md", "models\tanks-pipes-pumps.md",
+            "simulation\convergence.md", "simulation\dynamic.md",
+            "simulation\modelling-and-control.md", "troubleshooting\symptoms.md",
+            "automation\command-scripts.md", "automation\tag-exchange.md",
+            "automation\live-control.md", "reports\overview.md", "reports\excel.md",
+            "reports\archive-and-historian.md", "historical\com-experiments.md",
+            "historical\graphics-experiments.md"
+        )
+
+        foreach ($topicFile in $topicFiles) {
+            Test-Path (Join-Path $script:knowledgePath $topicFile) | Should Be $true
+        }
+    }
+
+    It "routes the skill through the local notes index" {
+        $skill = Get-Content -Raw $script:skillPath
+
+        $skill | Should Match "(?i)local notes"
+        $skill | Should Match "(?i)relevant topic file"
+    }
+
+    It "routes project inspection to shared saved-state and construction guidance" {
+        $skill = Get-Content -Raw $script:inspectSkillPath
+        $skill | Should Match "(?i)database-and-inspection\.md"
+        $skill | Should Match "(?i)construction-and-handoff\.md"
+    }
+
+    It "distinguishes earlier evidence from an untested target build" {
+        $evidence = Get-Content -Raw (Join-Path $script:knowledgePath "evidence.md")
+        $evidence | Should Match "(?i)139\.37088"
+        $evidence | Should Match "(?i)139\.37100"
+        $evidence | Should Match "(?i)unverified"
+    }
+
+    It "states the agreed live-action and file-editing boundaries" {
+        $policy = Get-Content -Raw (Join-Path $script:knowledgePath "authority.md")
+
+        $policy | Should Match "(?i)live authorization"
+        $policy | Should Match "(?i)ask every time"
+        $policy | Should Match "(?i)never starts SysCAD"
+        $policy | Should Match "(?i)human.only"
+        $policy | Should Match '(?i)\.cfg.+read.only'
+        $policy | Should Match "(?i)screenshots"
+        $policy | Should Not Match "(?i)authorised isolated learning"
+    }
+
+    It "links skill and knowledge documents to existing local markdown files" {
+        $files = @(Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse)
+        $files += Get-Item -LiteralPath $script:skillPath, $script:notesPath, $script:inspectSkillPath
+        foreach ($file in $files) {
+            $content = Get-Content -Raw $file.FullName
+            $links = [regex]::Matches($content, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')
+            foreach ($link in $links) {
+                $target = $link.Groups[1].Value
+                if ($target -notmatch '^[a-zA-Z]+:') {
+                    Test-Path -LiteralPath (Join-Path $file.DirectoryName ($target -replace '/', '\')) | Should Be $true
+                }
+            }
+        }
+    }
+
+    It "makes every shared topic reachable from an implemented skill" {
+        $pending = New-Object 'System.Collections.Generic.Queue[string]'
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $pending.Enqueue((Resolve-Path -LiteralPath $script:skillPath).Path)
+        $pending.Enqueue((Resolve-Path -LiteralPath $script:inspectSkillPath).Path)
+
+        while ($pending.Count -gt 0) {
+            $path = $pending.Dequeue()
+            if (-not $seen.Add($path)) { continue }
+            $content = Get-Content -Raw -LiteralPath $path
+            $links = [regex]::Matches($content, '\]\(([^)#]+\.md)(?:#[^)]*)?\)')
+            foreach ($link in $links) {
+                $target = $link.Groups[1].Value
+                if ($target -notmatch '^[a-zA-Z]+:') {
+                    $resolved = Resolve-Path -LiteralPath (Join-Path (Split-Path $path) ($target -replace '/', '\'))
+                    $pending.Enqueue($resolved.Path)
+                }
+            }
+        }
+
+        foreach ($file in (Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse)) {
+            $seen.Contains($file.FullName) | Should Be $true
+        }
+    }
+
+    It "retains carried hard-won project and runtime facts" {
+        $notes = ""
+        $topicFiles = Get-ChildItem -LiteralPath $script:knowledgePath -Filter "*.md" -Recurse
+        foreach ($topicFile in $topicFiles) {
+            $notes += Get-Content -Raw $topicFile.FullName
+        }
+
+        $notes | Should Match '(?i)\$Connects'
+        $notes | Should Match "(?i)SpeciesData\.ini"
+        $notes | Should Match "(?i)one-solve lag"
+        $notes | Should Match "(?i)Bulk Tag Change"
+        $notes | Should Match "(?i)Archive Reporter"
+        $notes | Should Match "(?i)per-second"
+        $notes | Should Match "(?i)ReportConditions"
+        $notes | Should Match "(?i)139\.37057"
+        $notes | Should Match "(?i)LoadProject"
+        $notes | Should Match "(?i)without saving"
+        $notes | Should Match "(?i)ModelTblState"
+        $notes | Should Match "(?i)ConnectTblState"
+    }
+
+    It "adds syscad-clarify to installation instructions" {
+        $readme = Get-Content -Raw $script:readmePath
+
+        $readme | Should Match "syscad-clarify"
+    }
+}
