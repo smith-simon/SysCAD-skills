@@ -26,6 +26,16 @@ for a known database or `--workspace <path>` for project discovery. In project
 discovery, ask the user to choose if more than one `.spf` folder is found.
 The script does not cache results and refuses write SQL.
 
+For reactions, run `python scripts/Inspect-Reactions.py --project <.spf folder>`.
+It reports which units use which `.rct` files (latest complete saved revision),
+their equations and extents, species the Cfg does not select, and species in a
+project `SpeciesData.ini`. It reads files only and predicts no results.
+
+For a `.lst` tag list or a user-selected tag export, run
+`python scripts/Read-TagData.py --tag-list <file>` and/or
+`--tag-export <file>` (repeatable). Several sources are compared; report every
+disagreement it lists and never merge them silently.
+
 Read only the relevant references:
 
 - Project selection, saved mode, build, Cfg and file roles: [project files](../../knowledge/project/files-and-configuration.md).

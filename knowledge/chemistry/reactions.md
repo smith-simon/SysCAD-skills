@@ -2,6 +2,16 @@
 
 ## Reactions
 
+### Inspecting saved reactions
+
+`scripts/Inspect-Reactions.py` links units to `.rct` files through the saved
+`RCT_Name` of each reaction block in the latest complete revision. A species
+selected in the Cfg `[SpecieList]` is available, not an instance on the
+flowsheet. A project `SpeciesData.ini` may override species data; the script
+lists reaction species defined there but still reports those the Cfg does not
+select as missing. Species database membership is not checked. Report extents
+as written (they are not all fractions) and predict no results.
+
 SysCAD reactions define how species transform within a unit. They are written as text files (`.rct`) using SysCAD's reaction syntax and linked to unit models via the **Reaction Block (RB)** sub-model.
 
 Reactions can specify:
