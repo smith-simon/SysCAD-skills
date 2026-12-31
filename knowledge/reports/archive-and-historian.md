@@ -33,11 +33,16 @@ line endings (CRLF in that example) unchanged. Take the tag from project
 evidence, otherwise report it as unverified. Do not renumber or reorder other
 fields, and do not add a `.sac` to a ProBal project for this purpose.
 
-SysCAD reload of an externally edited `.sac` is unverified on build
-139.37100 (it needs a live slot and the Foundry copy). Whether the `.sac` is
-overwritten on save or close was not tested; warn rather than call the edit safe.
-Have the user reload the configuration from Project Settings and check the
-messages.
+On build 139.37100, in a disposable copy of the Planning Example (the example's
+`Archive.sac`), one added `Table7` field using an existing tag loaded with
+error count 0 and the same 13 warnings as the unedited copy; the same edit with a
+misspelled tag raised error count 1, so the counter does detect a bad
+`.sac` field. That is a project load, not a reload from Project Settings, which
+was not tested. After the `.sac` was edited externally while the project was
+open, switching to another project without saving retained the edit
+byte-for-byte. Whether a project save overwrites the `.sac` was not tested (a
+save needs separate approval); warn rather than call the edit safe. Have the user
+check the messages after loading.
 
 Verify enabled tables, output paths, period/trigger, units, significant digits,
 first-point policy and clearing/retention settings. A table with neither a

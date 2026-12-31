@@ -96,8 +96,11 @@ original to confirm one changed line. Report the old and new value as written,
 including the extent method.
 
 On build 139.37100, whether SysCAD overwrites an externally edited `.rct` on
-project save or close was not tested; do not claim the edit is safe. Warn
-if the project may be open, and have the user reload or reopen to apply it.
+project save or close was not tested, and `.rct` load or reload of an edit is
+unverified: every packaged example with reactions has `HeatCalculations=On`, so
+it needs an Energy Balance licence the test seat lacks. Do not claim the edit
+is safe. Warn if the project may be open, and have the user reload or reopen
+to apply it.
 
 ### Safe Change And Validation
 

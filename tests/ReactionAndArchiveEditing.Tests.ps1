@@ -23,9 +23,13 @@ Describe "reaction and archive configuration editing guidance" {
         $script:archive | Should Match '(?is)Dynamic.+\.sac'
     }
 
-    It "states that native reload and overwrite on save or close are unverified for each format" {
+    It "records the native .sac load result and what remains untested for each format" {
+        $script:archive | Should Match '(?is)139\.37100.+Planning Example.+loaded.+error count.+0'
+        $script:archive | Should Match '(?is)misspelled.+error count.+1'
+        $script:archive | Should Match '(?is)switch(?:ed|ing)? .+without saving.+retained'
+        $script:archive | Should Match '(?is)\.sac.+overwrit.+save.+not tested'
+        $script:archive | Should Match '(?is)Project Settings.+not tested'
         $script:reactions | Should Match '(?is)\.rct.+overwrit.+save or close.+not tested'
-        $script:archive | Should Match '(?is)\.sac.+overwrit.+save or close.+not tested'
-        $script:archive | Should Match '(?is)reload.+unverified'
+        $script:reactions | Should Match '(?is)\.rct.+(?:load|reload).+unverified.+Energy Balance'
     }
 }
