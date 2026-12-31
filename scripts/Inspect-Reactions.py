@@ -131,17 +131,80 @@ def cfg_selected_species(project):
     return sorted(species), None, str(path)
 
 
+def other_files(project):
+    spj = project / "Project.spj"
+    if not spj.is_file():
+        return []
+    return [v.strip() for _, v in ini_lines(spj, "Other_Files")]
+
+
 def project_species_data(project):
-    """Species tags defined in a project SpeciesData.ini, which may override database values."""
-    tags = set()
-    for folder in (project / "Reactions", project):
-        path = folder / "SpeciesData.ini"
-        if path.is_file():
-            for _, v in ini_lines(path, "Species"):
-                fields = v.split(",")
-                if fields[0] == "Specie" and len(fields) > 2:
-                    tags.add(fields[2])
-    return sorted(tags)
+    """Read SpeciesData.ini: a listing in Project.spj [Other_Files] wins, else the observed Reactions location."""
+    listed = [v for v in other_files(project) if v.replace("\\", "/").lower().endswith("/speciesdata.ini")]
+    if listed:
+        path, problem = resolve_reaction_path(listed[0], project)
+        source = "Project.spj [Other_Files]"
+    else:
+        path, problem = project / "Reactions" / "SpeciesData.ini", None
+        source = "observed default location, not listed in Project.spj"
+    info = {"source": source, "path": str(path) if path else listed[0], "exists": False, "species": []}
+    if problem:
+        info["error"] = problem
+    elif path.is_file():
+        info["exists"] = True
+        for _, v in ini_lines(path, "Species"):
+            fields = v.split(",")
+            if fields[0] == "Specie" and len(fields) > 2:
+                info["species"].append(fields[2])
+        info["species"] = sorted(set(info["species"]))
+    else:
+        info["error"] = f"SpeciesData.ini not found: {path}"
+    return info
+
+
+def database_species(cfg_path):
+    """Species tags in SysCAD.93.db3 beside the Cfg (help.syscad.net/Species_Database); tag is ShortName(Phase)."""
+    if not cfg_path:
+        return None, {"error": "Species database location unknown because the Cfg is unavailable"}
+    path = Path(cfg_path).parent / "SysCAD.93.db3"
+    info = {"path": str(path), "source": "SysCAD.93.db3 in the Cfg folder"}
+    if not path.is_file():
+        info["error"] = f"Species database not found: {path}"
+        return None, info
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+            rows = connection.execute("SELECT ShortName, Phase FROM SpeciesData").fetchall()
+    except sqlite3.Error as exc:
+        info["error"] = f"Species database unreadable: {exc}"
+        return None, info
+    return {f"{name}({phase})" for name, phase in rows}, info
+
+
+UNSUPPORTED_CHECKS = [
+    "Hardwired species built into SysCAD are not checked; a species absent from the database may still be a hardwired species that SysCAD adds to it when selected.",
+    "Default.93.db3 (BaseFiles) is not consulted; it is an import source, not the project database.",
+    "How SpeciesData.ini overrides database values, and the effective species properties, are not determined; confirm them in SysCAD's Species Database viewer.",
+    "The SpeciesData.ini location is observed in packaged examples (listed in Project.spj [Other_Files]) but is not documented in the official help.",
+]
+
+
+def classify(used, selected, database, ini_species):
+    status = []
+    for species in sorted(used):
+        status.append(
+            {
+                "species": species,
+                "selectedInCfg": None if selected is None else species in selected,
+                "inDatabase": None if database is None else species in database,
+                "inProjectSpeciesData": species in ini_species,
+            }
+        )
+    return {
+        "speciesStatus": status,
+        "present": [s["species"] for s in status if s["selectedInCfg"] and s["inDatabase"]],
+        "notSelectedInCfg": [s["species"] for s in status if s["selectedInCfg"] is False],
+        "notInDatabase": [s["species"] for s in status if s["inDatabase"] is False],
+    }
 
 
 def main():
@@ -163,7 +226,8 @@ def main():
         by_file.setdefault(name, []).append(unit)
 
     selected, cfg_error, cfg_path = cfg_selected_species(project)
-    overrides = project_species_data(project)
+    ini = project_species_data(project)
+    database, database_info = database_species(cfg_path)
     cfg = {"path": cfg_path, "selectedSpecies": selected}
     if cfg_error:
         cfg["error"] = cfg_error
@@ -180,11 +244,22 @@ def main():
             entry["resolvedPath"] = str(path)
             entry["reactions"] = parse_reactions(path.read_text(encoding="utf-8", errors="replace"))
         used = {s for r in entry["reactions"] for s in r["species"]}
-        entry["missingSpecies"] = sorted(used - set(selected)) if selected is not None else []
-        entry["projectSpeciesData"] = sorted(used & set(overrides))
+        entry["projectSpeciesData"] = sorted(used & set(ini["species"]))
+        entry.update(classify(used, None if selected is None else set(selected), database, set(ini["species"])))
         files.append(entry)
 
-    return emit({"status": "ok", "revision": revision, "cfg": cfg, "files": files}, 0)
+    return emit(
+        {
+            "status": "ok",
+            "revision": revision,
+            "cfg": cfg,
+            "speciesDatabase": database_info,
+            "speciesDataIni": {k: v for k, v in ini.items() if k != "species"},
+            "unsupportedChecks": UNSUPPORTED_CHECKS,
+            "files": files,
+        },
+        0,
+    )
 
 
 if __name__ == "__main__":

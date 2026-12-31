@@ -6,11 +6,21 @@
 
 `scripts/Inspect-Reactions.py` links units to `.rct` files through the saved
 `RCT_Name` of each reaction block in the latest complete revision. A species
+must be in the species database and selected in the Cfg; the script reports the
+two separately per reaction file (`present`, `notSelectedInCfg`, `notInDatabase`)
+and never calls a species present from the Cfg selection alone. A species
 selected in the Cfg `[SpecieList]` is available, not an instance on the
-flowsheet. A project `SpeciesData.ini` may override species data; the script
-lists reaction species defined there but still reports those the Cfg does not
-select as missing. Species database membership is not checked. Report extents
-as written (they are not all fractions) and predict no results.
+flowsheet. The database is `SysCAD.93.db3` in the Cfg folder
+([Species Database](https://help.syscad.net/Species_Database)); if it cannot be
+read, database membership is reported as unknown.
+
+A project `SpeciesData.ini` is read from the file listed in `Project.spj`
+`[Other_Files]`, else `Reactions\SpeciesData.ini`. That location is observed in
+packaged examples, not documented in the official help. Its species are
+flagged but are not database membership, and how it overrides database values
+is not determined. The script also lists what it does not check (hardwired
+species, `Default.93.db3`); relay those limits. Report extents as written (they
+are not all fractions) and predict no results.
 
 SysCAD reactions define how species transform within a unit. They are written as text files (`.rct`) using SysCAD's reaction syntax and linked to unit models via the **Reaction Block (RB)** sub-model.
 

@@ -28,7 +28,8 @@ The script does not cache results and refuses write SQL.
 
 For reactions, run `python scripts/Inspect-Reactions.py --project <.spf folder>`.
 It reports which units use which `.rct` files (latest complete saved revision),
-their equations and extents, species the Cfg does not select, and species in a
+their equations and extents, species not in the species database or not selected
+in the Cfg (reported separately), and species in a
 project `SpeciesData.ini`. It reads files only and predicts no results.
 
 For a `.lst` tag list or a user-selected tag export, run

@@ -18,7 +18,8 @@ Describe "reaction and tag inspection guidance" {
 
     It "explains Cfg species selection versus instances and the SpeciesData.ini override" {
         $script:reactions | Should Match '(?is)selected in the Cfg.+not.+instance'
-        $script:reactions | Should Match '(?is)SpeciesData\.ini.+override'
+        $script:reactions | Should Match '(?is)SpeciesData\.ini.+not documented'
+        $script:reactions | Should Match '(?is)never calls a species present from the Cfg selection alone'
     }
 
     It "tells the reader to report disagreements and the limits of saved and exported values" {
