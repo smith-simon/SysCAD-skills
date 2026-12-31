@@ -113,11 +113,26 @@ def children(masked, pattern, what):
     return found
 
 
+def check_utf8(data, what):
+    """Only UTF-8 parts are supported; any other encoding is refused rather than risk a lossy save."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff") or data[:4] in (b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00") \
+            or data[:2] in (b"<\x00", b"\x00<") or data[:1] == b"\x00":
+        raise Refused(f"{what} is not UTF-8 encoded")
+    m = re.match(rb"(?:\xef\xbb\xbf)?\s*<\?xml[^>]*?encoding\s*=\s*[\"']([^\"']+)", data)
+    if m and m.group(1).lower() not in (b"utf-8", b"utf8"):
+        raise Refused(f"{what} is not UTF-8 encoded")
+
+
 def parse_part(data, what):
-    if re.search(rb"<!DOCTYPE", data, re.I):
-        raise Refused(f"{what} declares a DTD")
+    check_utf8(data, what)
+
+    class NoDtd(ET.TreeBuilder):
+        def doctype(self, *_):
+            raise Refused(f"{what} declares a DTD")
+    parser = ET.XMLParser(target=NoDtd())
     try:
-        return ET.fromstring(data)
+        parser.feed(data)
+        return parser.close()
     except (ET.ParseError, ValueError) as e:
         raise Refused(f"{what} is not well-formed XML: {e}")
 
@@ -161,12 +176,7 @@ def local(tag):
 
 def parse_sheet(xml):
     """Parse the whole worksheet with expat and validate every row, cell and range structurally."""
-    if re.search(r"<!DOCTYPE", xml, re.I):
-        raise Refused("worksheet declares a DTD")
-    try:
-        root = ET.fromstring(xml.encode("utf-8") if xml.lstrip().startswith("<?xml") else xml)
-    except (ET.ParseError, ValueError) as e:
-        raise Refused(f"worksheet is not well-formed XML: {e}")
+    root = parse_part(xml.encode("utf-8"), "worksheet")
     if local(root.tag) != "worksheet":
         raise Refused("worksheet root element not recognised")
     sds = [e for e in root.iter() if local(e.tag) == "sheetData"]
@@ -361,7 +371,13 @@ def run(args):
         if any(n.startswith("_xmlsignatures/") for n in names):
             raise Refused("workbook is digitally signed; editing would invalidate the signature")
         part = sheet_part(z, args.sheet)
-        new_sheet = edit_sheet(z.read(part).decode("utf-8"), args.cell, args.value).encode("utf-8")
+        raw = z.read(part)
+        check_utf8(raw, "worksheet")
+        try:
+            sheet_xml = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Refused("worksheet is not valid UTF-8")
+        new_sheet = edit_sheet(sheet_xml, args.cell, args.value).encode("utf-8")
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
         os.close(fd)
         try:

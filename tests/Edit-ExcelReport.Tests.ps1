@@ -361,6 +361,25 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         }
     }
 
+    It "refuses non-UTF-8 workbook, relationship and worksheet XML (including a UTF-16 DTD) cleanly and unchanged" {
+        $m = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+        $wb = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE workbook [<!ENTITY e "x">]><workbook xmlns="' + $m + '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Report" r:id="rId7"/></sheets></workbook>'
+        $sheet = '<?xml version="1.0" encoding="UTF-16"?><worksheet xmlns="' + $m + '"><sheetData/></worksheet>'
+        $rels = '<?xml version="1.0" encoding="UTF-16"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Target="worksheets/sheet1.xml"/></Relationships>'
+        foreach ($c in @(@('xl/workbook.xml', $wb), @('xl/worksheets/sheet1.xml', $sheet), @('xl/_rels/workbook.xml.rels', $rels))) {
+            New-Workbook $script:book
+            $enc = New-Object System.Text.UnicodeEncoding($false, $true)
+            $bytes = [Convert]::ToBase64String($enc.GetPreamble() + $enc.GetBytes($c[1]))
+            & python -c "import sys,base64,zipfile,shutil,os;src=sys.argv[1];n=sys.argv[2];d=base64.b64decode(sys.argv[3]);tmp=src+'.t';zi=zipfile.ZipFile(src);zo=zipfile.ZipFile(tmp,'w')
+for i in zi.infolist(): zo.writestr(i, d if i.filename==n else zi.read(i.filename))
+zo.close();zi.close();os.replace(tmp,src)" $script:book $c[0] $bytes
+            $h = (Get-FileHash $script:book).Hash
+            $out = Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T")
+            $script:exitCode | Should Be 2
+            (Get-FileHash $script:book).Hash | Should Be $h
+        }
+    }
+
     It "refuses a workbook with duplicate ZIP part names" {
         & python -W ignore -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'a');z.writestr('xl/styles.xml',b'<other/>');z.close()" $script:book
         $h = (Get-FileHash $script:book).Hash
