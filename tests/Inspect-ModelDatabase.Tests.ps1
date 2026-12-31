@@ -118,6 +118,39 @@ c.close()
         $after | Should Be $before
     }
 
+    It "retrieves raw connections from the latest complete saved revision using the documented query" {
+        $database = Join-Path $TestDrive "Connections.db3"
+        $code = @'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE "$Revisions" (RevNo INTEGER, ModelTblState TEXT, ConnectTblState TEXT);
+INSERT INTO "$Revisions" VALUES (14, 'Done', 'Done'), (15, 'Done', 'Done'), (16, 'Done', 'In Progress');
+CREATE TABLE "$Connects" (Tag TEXT, RevNo INTEGER, Src TEXT, Dst TEXT, SrcIONo INTEGER, DstIONo INTEGER, ConnectTag TEXT, UseStatus INTEGER);
+INSERT INTO "$Connects" VALUES ('old', 14, 'CT_001.Feed', 'OldPipe.O', 0, 1, 'Old', 3);
+INSERT INTO "$Connects" VALUES ('feed', 15, 'CT_001.Feed', 'CTReturn.O', 0, 1, 'Flng_2', 3);
+INSERT INTO "$Connects" VALUES ('out', 15, 'CT_001.Liquor', 'CT_CW_to_Plant.I', 3, 0, 'Flng_3', 3);
+INSERT INTO "$Connects" VALUES ('unfinished', 16, 'CT_001.Feed', 'NewPipe.O', 0, 1, 'New', 3);
+""")
+c.commit()
+c.close()
+'@
+        & $script:python -c $code $database
+        if ($LASTEXITCODE -ne 0) { throw "Synthetic database creation failed" }
+
+        $reference = Get-Content -Raw (Join-Path $script:repoRoot "knowledge\project\database-and-inspection.md")
+        $match = [regex]::Match($reference, '(?s)```sql\r?\n(.*?)\r?\n```')
+        $match.Success | Should Be $true
+        $json = & $script:python $script:inspector --database $database --query $match.Groups[1].Value
+        $LASTEXITCODE | Should Be 0
+        $result = $json | ConvertFrom-Json
+        $result.status | Should Be "ok"
+        $result.rows.Count | Should Be 2
+        ($result.rows | Where-Object { $_.Tag -eq "feed" }).Src | Should Be "CT_001.Feed"
+        ($result.rows | Where-Object { $_.Tag -eq "feed" }).Dst | Should Be "CTReturn.O"
+        ($result.rows | Where-Object { $_.Tag -eq "out" }).RevNo | Should Be 15
+    }
+
     It "re-reads the database for each invocation" {
         $database = Join-Path $TestDrive "Reread.db3"
         New-SyntheticDatabase -Path $database

@@ -14,6 +14,12 @@ Use this skill to help a user understand a SysCAD project without changing it.
 - Ask for project files or a tag export when needed for the user's question.
 - Do not change flowsheet structure or model values.
 
+For flow paths, follow material connections using the
+[database and inspection](../../knowledge/project/database-and-inspection.md)
+reference. For a requested flowsheet change, give the user numbered instructions
+using [construction and handoff](../../knowledge/project/construction-and-handoff.md);
+the user performs the construction.
+
 When inspecting saved units in a project using `ModelData.db3`, use the read-only
 inspection script at `scripts/Inspect-ModelDatabase.py`. Pass `--database <path>`
 for a known database or `--workspace <path>` for project discovery. In project
