@@ -3,8 +3,9 @@
 ## SysCAD Project File Structure
 
 A folder-based SysCAD project uses a `.spf` directory. Read `Project.spj`
-when saved project facts matter. It identifies the last-saved build, solver and
-configured external dependencies, not necessarily the currently running build.
+when saved project facts matter. It identifies the last-saved build, solver
+mode (`PrjSolverMode`) and configured external dependencies, not necessarily
+the currently running build.
 Use the project in the workspace; if multiple projects are present, ask which
 one. Report an unavailable configured CFG or unresolved path token rather than
 substituting another file.
@@ -31,7 +32,6 @@ substituting another file.
 The `.cfg` file controls project-wide settings including:
 - Species model selection (Standard, Bayer3, etc.)
 - Enabled add-ons (Size Distribution, Met Dynamics, Energy Balance, etc.)
-- Solver mode (Steady State / Dynamic)
 - Default engineering units
 
 Resolve the configured CFG path, including `$Prj`/`$PrjFiles` and relative

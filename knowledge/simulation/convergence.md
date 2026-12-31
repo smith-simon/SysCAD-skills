@@ -73,13 +73,15 @@ scales. Do not attach display units to raw database values without conversion
 evidence. Read actual absolute/relative tolerances and their override strategy;
 there is no universal numeric tolerance or damping setting for all projects.
 
-On Build 139.37088 ProBal, native tutorial exports verified
+Earlier work reported native tutorial exports on Build 139.37088 ProBal for
 `$Solver.Convergence.Converged`, `$Solver.Convergence.Iterations` and
 `$Solver.Convergence.ConvergedIters`. Message counts used
 `PlantModel.Status.Total.Error.Count`, `PlantModel.Status.Total.Warning.Count`
 and `PlantModel.Status.Cnds.Warning.Count`; omitting `.Count` did not resolve
-the tested total-message tags. These are verified examples, not a universal
-schema guarantee. Empty Conditions do not imply zero species-database warnings.
+the reported total-message tags. The [carried notes](https://github.com/smith-simon/SysCAD-skills/issues/1)
+identify the tags and build; the original exports are not included here.
+Confirm the paths on the current build. Empty Conditions do not imply zero
+species-database warnings.
 
 ## Approved Numerical Experiments
 

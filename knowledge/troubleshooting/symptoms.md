@@ -65,22 +65,6 @@ See [safe automation](../automation/live-control.md) and
 [file safety](../project/file-editing-and-dependencies.md). A human performs construction changes
 even when they are suggested as a troubleshooting step.
 
-## Help Links
-
-| Link | Description |
-|------|-------------|
-| https://help.syscad.net/Frequently_Asked_Questions | **Main FAQ** — general SysCAD questions and answers |
-| https://help.syscad.net/FAQ_-_PGM_Frequently_Asked_Questions | **PGM FAQ** — common scripting problems |
-| https://help.syscad.net/PGM_Error_Codes | Full list of PGM error codes with explanations |
-| https://help.syscad.net/Tips_%26_Tricks | Practical tips for efficient SysCAD modelling |
-| https://help.syscad.net/Mass_and_Energy_Balance | Understanding and checking mass/energy balance |
-| https://help.syscad.net/Audit | Audit tab — mass and energy balance summary for each unit |
-| https://help.syscad.net/Solver_Status | Reading the solver status and residuals |
-| https://help.syscad.net/Upgrading_Projects | Migrating a project to a newer SysCAD build |
-| https://help.syscad.net/SysCAD_Tag_Changes | Tag name changes between builds (important when upgrading) |
-
----
-
 ## Freshness Check
 
 Before diagnosing build-specific issues, verify your SysCAD build against the latest release:

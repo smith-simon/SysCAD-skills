@@ -44,8 +44,11 @@ data into zero. Exported dropdown labels may differ from numeric PGM values.
 
 An unknown TagList tag can produce a blank value, a warning and a report message
 containing "OK" with fewer reported tags than requested. Check those counts and
-every required value, not the message's "OK" substring. Build 139.37088 native
-tests confirmed this behaviour; other formats/builds still require verification.
+every required value, not the message's "OK" substring. The
+[carried notes](https://github.com/smith-simon/SysCAD-skills/issues/1) report
+the blank-value/OK behaviour and identify Build 139.37088 for earlier tag
+observations; the original test record is not included here. Other formats and
+builds still require verification.
 
 A documentation heading is not a proven live property path. Export one known
 tag first; for example, a tear's `State` label is not necessarily its

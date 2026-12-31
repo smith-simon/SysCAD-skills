@@ -11,29 +11,28 @@ before consequential changes. Verify the archive opens and excludes transient
 lock files. A source-only backup cannot restore a model input change, and
 retained database revisions are not a dependable backup.
 
-For construction, supply the contract below and ask the human to report
-completion. Then inspect topology/settings, run approved checks and document
-acceptance or remaining issues.
+For construction, the human performs the changes. Inspect relevant saved or
+live evidence within the approved scope and report remaining uncertainties.
 
 ---
 
-## Common Review Contract
+## Construction Reference
 
-Use the [unit review](database-and-inspection.md#complete-unit-review).
-Copy full tags and engineering units from the Access Window; test one read
-before batch exporting. Method-dependent fields may be inactive or calculated.
+The [unit inspection reference](database-and-inspection.md#unit-inspection-reference)
+lists details that may be useful for the question. Copy full tags and
+engineering units from the Access Window; method-dependent fields may be
+inactive or calculated.
 
-## Define The Engineering Contract
+## Engineering Context
 
-Before a change, identify the decision the model supports, its accuracy needs,
-the physical boundary, independent inputs, calculated outputs and constraints.
-Record dry/wet basis, phase/species basis, temperature/pressure assumptions,
-PSD basis, property model, operating hours and calibration provenance. Avoid
-turning a cleanup into a change of engineering assumptions.
+Depending on the change, relevant context may include the decision the model
+supports, its accuracy needs, physical boundary, independent inputs,
+calculated outputs and constraints. Dry/wet and species bases, operating
+conditions and calibration provenance may also matter.
 
-For each proposed unit/control, specify:
+For a proposed unit or control, possible considerations include:
 
-| Contract | Evidence required |
+| Area | Considerations |
 |---|---|
 | Physical behaviour | Conservation, capacity, attainable targets, limiting cases |
 | Model choice | Actual native class, selected method and enabled submodels |

@@ -2,7 +2,11 @@
 
 ## Species Database
 
-The species database defines every chemical species (solid, liquid, vapour) that can exist in the model. It stores molecular weight, phase, density, specific heat (Cp), heat of formation, solubility, and other thermodynamic properties used by SysCAD's mass and energy balance solver.
+The [species database](https://help.syscad.net/Species_Database) defines every
+chemical species (solid, liquid, vapour) that can exist in the model. It stores
+molecular weight, phase, density, specific heat (Cp), heat of formation,
+solubility, and other thermodynamic properties used by SysCAD's mass and energy
+balance solver.
 
 SysCAD ships with a species database such as `SysCAD.93.db3`. The active `.cfg`
 selects the species used by a project and may point to a shared or project-local
@@ -28,21 +32,6 @@ membership/order. Do not infer that a database column or a familiar chemistry
 abbreviation is a callable PGM function or live property path.
 
 → See: https://help.syscad.net/PGMs (Species Functions section)
-
----
-
-## Help Links — Species
-
-| Link | Description |
-|------|-------------|
-| https://help.syscad.net/Species_Database | **Overview** — what the database is, how to create and manage it |
-| https://help.syscad.net/Species_Table | Theory and equations; how to add, edit, and validate species entries |
-| https://help.syscad.net/Standard_Species_Model | How SysCAD calculates stream properties (density, Cp, heat of formation, BPE, etc.) from species data |
-| https://help.syscad.net/Steam_and_Water | Steam and water species — built-in IAPWS properties |
-| https://help.syscad.net/Species_Commands | Commands for managing species in the project |
-| https://help.syscad.net/Species_Tags | How species appear as tags in SysCAD |
-| https://help.syscad.net/Changing_Species_Models | How to switch the species model for a flowsheet |
-| https://help.syscad.net/View_Species_Properties | Viewing species thermodynamic data in SysCAD |
 
 ---
 

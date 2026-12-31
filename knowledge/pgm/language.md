@@ -224,28 +224,6 @@ Setpoint = Range(0, RawSetpoint, 100)
 - **Keep class subs lean** — anything you call every iteration runs every iteration; move one-time setup into `Init()`/`PreStart()`.
 - Use `PreStart()` for approved method choices required before initialization, following the target model's documented lifecycle.
 
-## Help Links
-
-| Link | Description |
-|------|-------------|
-| https://help.syscad.net/PGMs | **Master reference** — complete language feature table (authoritative keyword list) |
-| https://help.syscad.net/Data_Types | Data types: `Bit`, `CheckBox`, `Real`, `Integer`, `Str`, `Enum`, `DropList`, `EnumDropList`, `Memo` |
-| https://help.syscad.net/Declaring_Variables | Modifiers, engineering units, ranges `<min,max>`, initial values `<<val>>` |
-| https://help.syscad.net/Tag_Functions | **Current** tag syntax (`[ ]` brackets) vs legacy `GetTag`/`SetTag`/`GetDynTag` |
-| https://help.syscad.net/Trigger_Subroutines | `InitialisePreStart`, `PreStart`, `InitialiseSolution`, `TerminateSolution` |
-| https://help.syscad.net/Conditional_Functions | `If`/`ElseIf`/`Else`/`EndIf`, `iif()`, `iifStr()` |
-| https://help.syscad.net/Mathematical_Functions | `Sqrt`, `Pow`, `Ln`, `Log`, `Max`, `Min`, `Range`, `Round`, etc. |
-| https://help.syscad.net/String_Functions | `Concatenate`/`StrCat`, `StrLen`, `StrUpr`, `FltToStr`, `Mid`, `Trim`, etc. |
-| https://help.syscad.net/Conversion_List_Table | Conversion families and units |
-| https://help.syscad.net/Species_Database_Class | `SDB` global class: species lookup, molecular weights, density and thermophysical properties |
-| https://help.syscad.net/General_Controller | How the General Controller hosts and runs PGM (execution order) |
-| https://help.syscad.net/Example_PGM_Files | Official worked example PGM files |
-| https://help.syscad.net/FAQ_-_PGM_Frequently_Asked_Questions | FAQ: common mistakes and solutions |
-| https://help.syscad.net/PGM_Error_Codes | Explanation of all PGM error codes |
-| https://help.syscad.net/Model_Procedures | MP variant — PGM embedded in Tank, Tie, Pipe models |
-| https://help.syscad.net/Using_Notepad%2B%2B | Notepad++ syntax highlighting and autocomplete setup |
-| https://help.syscad.net/VS_Code | VS Code integration for PGM editing |
-
 ## Editor support
 
 Build 139 distributions include the official SysCAD PGM VS Code extension in

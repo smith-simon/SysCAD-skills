@@ -67,9 +67,9 @@ changing a value or reporting it as an input.
 
 ---
 
-## Complete Unit Review
+## Unit Inspection Reference
 
-For each unit, report:
+Depending on the question, unit details may include:
 
 1. Tag, class, description, active/on/hold state, and solution method.
 2. Selected operating method and required/setpoint values.
@@ -86,19 +86,6 @@ to the identification checks described in [authority](../authority.md).
 Inspect PGM/PID, SetTag and demand writers before calling a value effective.
 
 ---
-
-## Productive Evidence Workflow
-
-Start with one named symptom, controlling input/code path, falsifiable hypothesis
-and cheap check. Prefer a small native export and targeted regression to broad
-unstructured searches or repeated full solves. Allow automatic source reload;
-record only the checks actually performed, with runtime limits when applicable.
-
-Use screenshots where appearance/state matters, SQLite for saved inventories,
-and native CSV for current precise values. A reviewer or previous AI summary
-is a lead, not evidence. A failed search or locked file is an inspection gap,
-not proof of no dependencies. Preserve a clear distinction between observed
-facts, engineering assumptions and unresolved hypotheses.
 
 ## Archived databases
 

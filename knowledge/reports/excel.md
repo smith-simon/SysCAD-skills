@@ -2,7 +2,8 @@
 
 ## Excel Report Contracts
 
-SysCAD processes report **keywords** in workbooks through Excel COM automation.
+SysCAD processes [report keywords](https://help.syscad.net/Excel_Reports) in
+workbooks through Excel COM automation.
 Use an installed example or existing workbook, not an invented worksheet
 function or COM add-in. Representative keywords from the official reference:
 
@@ -66,17 +67,3 @@ the intended existing instance before execution. Excel imports can change
 many inputs; review the report's actual tag list and capture a restoration set.
 
 Follow [authority](../authority.md) for live report execution.
-
----
-
-## Help Links
-
-| Link | Description |
-|------|-------------|
-| https://help.syscad.net/Excel_Reports | Excel report keywords and execution |
-| https://help.syscad.net/Excel_Tag_Select_Reports | Tag Select report type detail |
-| https://help.syscad.net/Archive_Reporter | Archive Reporter reference |
-| https://help.syscad.net/Archive_Editor | Archive Editor — configuring archived tags |
-| https://help.syscad.net/Sensitivity_Report | Sensitivity Report setup |
-| https://help.syscad.net/Get_Tag_List | Get Tag List model |
-| https://help.syscad.net/Set_Tag_List | Set Tag List model (inverse — read values from file into model) |

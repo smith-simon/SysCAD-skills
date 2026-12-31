@@ -66,8 +66,8 @@ expressions can be embedded in the file.
 ### Safe Change And Validation
 
 1. Establish the active species database/CFG and actual linked `.rct` path.
-2. Review [authority](../authority.md) and obtain approval for chemistry or
-   basis changes.
+2. Follow [authority](../authority.md): the user makes species-basis changes;
+   requested `.rct` edits do not need an additional preview or approval.
 3. Edit the requested reaction text using the documented format. Source-only
   work may finish with static checks and explicit native-validation limits.
 4. When native testing is in the approved scope, verify the linked RB loaded
@@ -75,18 +75,3 @@ expressions can be embedded in the file.
   Scale recycle and edge-case checks to the change; do not start an unapproved solve.
 5. Restore approved test inputs without overwriting newer user changes.
   An editor save alone cannot establish valid chemistry.
-
----
-
-## Help Links — Reactions
-
-| Link | Description |
-|------|-------------|
-| https://help.syscad.net/Reactions | **Summary page** — overview of the reaction system and all sub-pages |
-| https://help.syscad.net/Reaction_Block_(RB) | Native RB data sections |
-| https://help.syscad.net/Reaction_Editor | How to create and edit `.rct` reaction files using the SysCAD reaction editor |
-| https://help.syscad.net/Reaction_File_(RCT)_Text_Format | Reaction file syntax |
-| https://help.syscad.net/Reaction_Block_-_Individual_Reactions | Individual reaction settings |
-| https://help.syscad.net/Reaction_Block_-_Extents | Extent methods and bases |
-| https://help.syscad.net/Reaction_Block_-_HOR_%26_Energy | Heat of reaction and energy |
-| https://help.syscad.net/Reaction_Block_-_Solving_Reactions | Sequential/simultaneous evaluation |
