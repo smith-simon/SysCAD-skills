@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape, unescape
 
 MAX_COL, MAX_ROW = 16384, 1048576  # XFD, 1048576
@@ -146,7 +147,85 @@ def start_tags(masked, name):
     return tags
 
 
+def local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def parse_sheet(xml):
+    """Parse the whole worksheet with expat and validate every row, cell and range structurally."""
+    if re.search(r"<!DOCTYPE", xml, re.I):
+        raise Refused("worksheet declares a DTD")
+    try:
+        root = ET.fromstring(xml.encode("utf-8") if xml.lstrip().startswith("<?xml") else xml)
+    except (ET.ParseError, ValueError) as e:
+        raise Refused(f"worksheet is not well-formed XML: {e}")
+    if local(root.tag) != "worksheet":
+        raise Refused("worksheet root element not recognised")
+    sds = [e for e in root.iter() if local(e.tag) == "sheetData"]
+    if len(sds) != 1 or sds[0] not in list(root):
+        raise Refused("worksheet data not in a recognised form")
+    seen, prev_row = set(), 0
+    for row in sds[0]:
+        r = row.get("r")
+        if local(row.tag) != "row" or not r or not r.isdigit() or int(r) <= prev_row:
+            raise Refused("rows are missing a number or are not in strictly ascending order")
+        prev_row, prev_col = int(r), 0
+        for c in row:
+            ref = c.get("r")
+            m = re.fullmatch(r"([A-Z]+)([1-9]\d*)", ref or "")
+            if local(c.tag) != "c" or not m or m.group(2) != r:
+                raise Refused("cell without a recognised reference in its row")
+            if col_index(ref) <= prev_col or ref in seen:
+                raise Refused("cells are duplicated or not in strictly ascending order")
+            prev_col = col_index(ref)
+            seen.add(ref)
+            parse_ref(ref)
+    for f in (e for e in sds[0].iter() if local(e.tag) == "f"):
+        if f.get("t") in ("array", "dataTable"):
+            parse_ref(f.get("ref"))
+    return root, sds[0]
+
+
+def sig(el):
+    return (local(el.tag), tuple(sorted(el.attrib.items())), el.text, el.tail, tuple(sig(c) for c in el))
+
+
+def verify_edit(before, after, cell, value):
+    """The edited worksheet must equal the original except for the target cell and the dimension ref."""
+    row_no = re.search(r"\d+", cell).group(0)
+
+    def rest(root, sd):
+        out = []
+        for e in root:
+            if e is sd:
+                for row in e:
+                    out.append((local(row.tag), tuple(sorted(row.attrib.items())) if row.get("r") != row_no else None,
+                                tuple(sig(c) for c in row if c.get("r") != cell) if row.get("r") == row_no else sig(row)))
+            elif local(e.tag) == "dimension":
+                out.append(("dimension", tuple(sorted((k, v) for k, v in e.attrib.items() if k != "ref"))))
+            else:
+                out.append(sig(e))
+        return out
+
+    old, new = rest(*before), rest(*after)
+    old = [x for x in old if not (x[0] == "row" and x[2] == ())]
+    new = [x for x in new if not (x[0] == "row" and x[2] == ())]
+    if old != new:
+        raise Refused("edit would change content other than the target cell")
+    cells = [c for row in after[1] for c in row if c.get("r") == cell]
+    texts = ["".join(t.text or "" for t in c.iter() if local(t.tag) == "t") for c in cells]
+    if len(cells) != 1 or cells[0].get("t") != "inlineStr" or texts != [value]:
+        raise Refused("edited cell could not be verified")
+
+
 def edit_sheet(xml, cell, value):
+    before = parse_sheet(xml)
+    out = edit_sheet_text(xml, cell, value)
+    verify_edit(before, parse_sheet(out), cell, value)
+    return out
+
+
+def edit_sheet_text(xml, cell, value):
     if re.search("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", value):
         raise Refused("value contains characters that are not valid in XML text")
     col, row_no = col_index(cell), int(re.search(r"\d+", cell).group(0))

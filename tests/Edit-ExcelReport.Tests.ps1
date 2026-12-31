@@ -282,9 +282,9 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
 
     It "rewrites only the dimension ref attribute, not other attribute values that mention ref" {
         $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
-        Set-SheetXml $script:book ('<worksheet ' + $ns + '><dimension x14:note="ref=''A1''" ref = ''A1:B3''/><sheetData/></worksheet>')
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><dimension xmlns:x14=''u'' x14:note="ref=''A1''" ref = ''A1:B3''/><sheetData/></worksheet>')
         Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "D5", "--value", "T") | Out-Null
-        (Get-Sheet $script:book).Contains('<dimension x14:note="ref=''A1''" ref = ''A1:D5''/>') | Should Be $true
+        (Get-Sheet $script:book).Contains('<dimension xmlns:x14=''u'' x14:note="ref=''A1''" ref = ''A1:D5''/>') | Should Be $true
     }
 
     It "refuses a cell inside an array-formula or data-table range" {
@@ -312,6 +312,24 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         )
         foreach ($c in $cases) {
             Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData>' + $c + '</sheetData></worksheet>')
+            $h = (Get-FileHash $script:book).Hash
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B2", "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+            (Get-FileHash $script:book).Hash | Should Be $h
+        }
+    }
+
+    It "validates the whole worksheet with a real XML parser and refuses malformed content, undefined entities and cross-row references" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        $cases = @(
+            '<sheetData><row r="2"><c r="A2"/></row><row r="5"><c r="B2"><f>1</f><v>1</v></c></row></sheetData>',
+            '<sheetData><row r="2"><c r="A2"><f t="&my-ent;" ref="A2:B3">1</f></c><c r="B2"/></row></sheetData>',
+            '<sheetData><row r="2"><c r="B2"/></row><row r="3"><c r="B2"/></row></sheetData>',
+            '<sheetData><row r="2"><c r="B2"/></row><row r="3"><c r="A3"><v>&undefined;</v></c></row></sheetData>',
+            '<sheetData><row r="2"><c r="B2"/></row><row r="3"><c r="A3"></row></sheetData>'
+        )
+        foreach ($c in $cases) {
+            Set-SheetXml $script:book ('<worksheet ' + $ns + '>' + $c + '</worksheet>')
             $h = (Get-FileHash $script:book).Hash
             Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B2", "--value", "T") | Out-Null
             $script:exitCode | Should Be 2
