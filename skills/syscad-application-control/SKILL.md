@@ -32,18 +32,25 @@ python scripts/live_control.py report-tags --live-authorized <auth.json> \
 ```
 
 The helper requires exactly one SysCAD instance, reads the loaded project and
-build, then reports the tags to a new unique file and waits for it. Read its JSON:
+build, then reports the tags to a new unique file. Each script's last command is
+a `ReportConditions` to a new unique marker file; commands run in order, so the
+marker appearing shows the tag report finished (the #35 completion condition;
+it says nothing about convergence). Read its JSON:
 
 - `refused` / `needs-authorization`: explain and stop; do not work around it.
 - `project-mismatch`: tell the user the loaded project differs from the
   workspace one; take no further action.
-- `timeout`: report it; do not resubmit or kill SysCAD.
+- `timeout`: the marker never appeared; report it, do not resubmit or kill SysCAD.
+- `uncertain`: the sender timed out or failed, or the report could not be read;
+  the script may or may not have run. Report it as uncertain, do not resubmit
+  or kill SysCAD.
 - `warnings`: pass on an untested-build warning. Below 139.37057 is refused.
 - A tag with status `failed` is misspelled or unavailable; report it as
   failed, never as a blank or zero value.
 
-Every command is checked against the allowed list in spec #1 before dispatch;
-anything else is refused. The helper only reads. Do not use `--send`, COM
+Every command line is validated (one `Name(...)` per physical line, no control
+or line-separator characters) against the allowed list in spec #1 before
+dispatch; anything else is refused. The helper only reads. Do not use `--send`, COM
 `Dispatch`, or GUI control.
 
 ## Not verified

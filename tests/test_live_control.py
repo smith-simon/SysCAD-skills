@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
@@ -18,11 +19,12 @@ class FakeBoundary:
     """Mimics SysCAD: ReportTags writes Tag,Value rows; blank value for unknown tags."""
 
     def __init__(self, instances=None, project=PROJECT, version="139.37100",
-                 values=None, complete=True):
+                 values=None, complete=True, dispatch_error=None):
         self._instances = [INSTANCE] if instances is None else instances
         self.project, self.version = project, version
         self.values = values or {}
         self.complete = complete
+        self.dispatch_error = dispatch_error
         self.dispatched = []
         self.waited = []
 
@@ -33,8 +35,11 @@ class FakeBoundary:
         with open(script_path) as f:
             text = f.read()
         self.dispatched.append(text)
-        last = text.strip().splitlines()[-1]
-        template, output = [p.strip().strip('"') for p in last[last.index("(") + 1:-1].split(",")[1:]]
+        if self.dispatch_error:
+            raise self.dispatch_error
+        report, marker = text.strip().splitlines()
+        args = lambda line: [p.strip().strip('"') for p in line[line.index("(") + 1:-1].split(",")]
+        _, template, output = args(report)
         with open(template, newline="") as f:
             tags = [r[0] for r in csv.reader(f)][1:]
         known = {"PlantModel.System.PrjFile": self.project,
@@ -45,11 +50,11 @@ class FakeBoundary:
                 w.writerow(["Tag", "Value"])
                 for t in tags:
                     w.writerow([t, known.get(t, "")])
+            open(args(marker)[0], "w").close()  # Conditions export may be empty
 
     def wait_for_report(self, path, timeout):
         self.waited.append(path)
         return os.path.exists(path)
-
 
 class LiveReportTests(unittest.TestCase):
     def setUp(self):
@@ -124,19 +129,38 @@ class LiveReportTests(unittest.TestCase):
         self.assertEqual(r["tags"]["Feed.Qm (t/h)"], {"status": "ok", "value": "50"})
         self.assertEqual(r["tags"]["Fedd.Qm (t/h)"], {"status": "failed", "value": None})
 
-    def test_each_script_ends_with_report_to_new_unique_file(self):
+    def test_each_script_ends_with_condition_marker_to_new_unique_file(self):
         b = FakeBoundary(values={"Feed.Qm (t/h)": "50"})
         self.run_report(b)
         self.run_report(b)
-        outs = [s.strip().splitlines()[-1] for s in b.dispatched]
-        self.assertTrue(all(o.startswith("ReportTags(") for o in outs))
-        self.assertEqual(len(set(outs)), 4)
+        last = [s.strip().splitlines()[-1] for s in b.dispatched]
+        self.assertTrue(all(o.startswith("ReportConditions(") for o in last))
+        self.assertEqual(len(set(last)), 4)
+        self.assertEqual(len(b.waited), 4)
 
     def test_timeout_is_reported_and_not_resubmitted(self):
         b = FakeBoundary(complete=False)
         r = self.run_report(b)
         self.assertEqual(r["status"], "timeout")
         self.assertEqual(len(b.dispatched), 1)
+
+    def test_dispatch_timeout_or_failure_is_uncertain_and_not_resubmitted(self):
+        for err in (lc.DispatchTimeout("sender timed out"), lc.DispatchError("exit 1")):
+            b = FakeBoundary(dispatch_error=err)
+            r = self.run_report(b)
+            self.assertEqual(r["status"], "uncertain", err)
+            self.assertIn("not resubmitted", r["reason"])
+            self.assertEqual(len(b.dispatched), 1)
+
+    def test_report_that_cannot_be_parsed_after_marker_is_uncertain(self):
+        class Bad(FakeBoundary):
+            def dispatch(self, exe, script_path):
+                super().dispatch(exe, script_path)
+                out = [l for l in self.dispatched[-1].splitlines() if l.startswith("ReportTags")][0]
+                with open(out.split('"')[3], "w") as f:
+                    f.write("garbage")
+        r = self.run_report(Bad())
+        self.assertEqual(r["status"], "uncertain")
 
     def test_disallowed_commands_are_refused_before_dispatch(self):
         b = FakeBoundary()
@@ -146,20 +170,60 @@ class LiveReportTests(unittest.TestCase):
                 lc.dispatch_script(b, INSTANCE, self.tmp.name, [cmd])
         self.assertEqual(b.dispatched, [])
 
+    def test_one_fully_validated_command_per_line_no_newline_injection(self):
+        b = FakeBoundary()
+        bad = ("SolveUntilCount(1)\nLoadProject(x.spf)", "SolveUntilCount(1)\r\nExit()",
+               "SolveUntilCount(1)\rExit()", "SolveUntilCount(1)\x0bExit()",
+               "SolveUntilCount(1)\u2028Exit()", "SolveUntilCount(1)\x85Exit()",
+               "SolveUntilCount(1) Exit()", "SolveUntilCount(1);ok\nExit()",
+               "SetTag(A.B (t/h), 1) LoadProject(x.spf)", "SolveUntilCount(1", "SolveUntilCount",
+               "SolveUntilCount (1)x")
+        for cmd in bad:
+            with self.assertRaises(lc.Refused, msg=repr(cmd)):
+                lc.dispatch_script(b, INSTANCE, self.tmp.name, [cmd])
+        with self.assertRaises(lc.Refused):
+            _ = lc._report_script(self.tmp.name, ["Good (t/h)\nExit()"])
+        self.assertEqual(b.dispatched, [])
+
     def test_allowed_commands_pass_classification(self):
         for cmd in ("SetTag(A.B (t/h), 1)", "SolveUntilCount(1)", "ReportConditions(x.csv)",
+                    'ReportTags(TagList, "C:\\a b\\t.csv", "C:\\a b\\o.csv")',
+                    'SetTag(A.B (t/h), ")")', "SolveUntilCount(1) ; trailing comment",
                     "SaveScenario(new.scn)", "; comment", ""):
-            self.assertIsNone(lc.check_command(cmd))
+            self.assertIsNone(lc.check_command(cmd), cmd)
 
 
-class WaitForReportTests(unittest.TestCase):
-    def test_incomplete_or_missing_report_is_not_complete(self):
+class SysCADBoundaryDispatchTests(unittest.TestCase):
+    """Real dispatch code against a stand-in sender; SysCAD is never involved."""
+
+    def sender(self, d, body):
+        p = os.path.join(d, "sender.cmd")
+        with open(p, "w") as f:
+            f.write("@echo off\r\n" + body + "\r\n")
+        return p
+
+    def test_slow_sender_raises_timeout_and_is_not_killed(self):
         with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "r.csv")
-            self.assertFalse(lc.wait_until_complete(p, timeout=0.2, poll=0.05))
-            with open(p, "w") as f:
-                f.write("Tag,Value\nA,1\n")
-            self.assertTrue(lc.wait_until_complete(p, timeout=1, poll=0.05))
+            exe = self.sender(d, "ping -n 4 127.0.0.1 >nul")
+            started = time.monotonic()
+            with self.assertRaises(lc.DispatchTimeout):
+                lc.SysCADBoundary(dispatch_timeout=0.3).dispatch(exe, os.path.join(d, "s.ssc"))
+            self.assertLess(time.monotonic() - started, 2)
+
+    def test_nonzero_sender_exit_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(lc.DispatchError):
+                lc.SysCADBoundary(dispatch_timeout=5).dispatch(self.sender(d, "exit /b 3"),
+                                                              os.path.join(d, "s.ssc"))
+
+
+class WaitForMarkerTests(unittest.TestCase):
+    def test_marker_must_exist_and_be_readable_size_stability_is_not_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m.csv")
+            self.assertFalse(lc.wait_for_marker(p, timeout=0.2, poll=0.05))
+            open(p, "w").close()  # an empty Conditions export still proves the final command ran
+            self.assertTrue(lc.wait_for_marker(p, timeout=1, poll=0.05))
 
 
 if __name__ == "__main__":

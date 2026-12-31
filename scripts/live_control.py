@@ -33,36 +33,81 @@ class Refused(Exception):
     pass
 
 
+class DispatchTimeout(Exception):
+    pass
+
+
+class DispatchError(Exception):
+    pass
+
+
+class Uncertain(Exception):
+    pass
+
+
 def check_command(line):
-    """Return None if the script line is covered by Live authorization, else raise Refused."""
-    text = line.split(";", 1)[0].strip()
-    if not text:
+    """Accept one fully validated command per line, or raise Refused.
+
+    The line must be a single physical line holding either nothing/a comment or exactly
+    `Name(...)` with balanced parentheses (quotes respected) and an optional `;` comment.
+    """
+    if any(ord(c) < 32 or ord(c) in (0x7F, 0x85, 0x2028, 0x2029) for c in line):
+        raise Refused("control or line-separator characters are not allowed in a command line")
+    text = line.strip()
+    if not text or text.startswith(";"):
         return None
-    name = re.match(r"[A-Za-z_]\w*", text)
-    name = name.group(0).lower() if name else ""
+    m = re.match(r"([A-Za-z_]\w*)\(", text)
+    if not m:
+        raise Refused(f"not a single Name(...) command: {text!r}")
+    depth, quoted, end = 0, False, None
+    for i in range(m.end() - 1, len(text)):
+        c = text[i]
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and c == "(":
+            depth += 1
+        elif not quoted and c == ")":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+    if end is None:
+        raise Refused(f"unbalanced parentheses or quotes: {text!r}")
+    rest = text[end + 1:].strip()
+    if rest and not rest.startswith(";"):
+        raise Refused(f"only one command per line is allowed: {text!r}")
+    name = m.group(1).lower()
     if name in COVERED:
         return None
     if name in ASKED_EVERY_TIME:
         raise Refused(f"{name} must be approved by the user each time; this helper does not dispatch it")
-    raise Refused(f"{name or text} is not an allowed command")
+    raise Refused(f"{name} is not an allowed command")
 
 
-def wait_until_complete(path, timeout, poll=0.5):
-    """A report is complete when it exists, is non-empty and its size is stable across polls."""
+def wait_for_marker(path, timeout, poll=0.5):
+    """True once the final-command marker file exists and can be opened.
+
+    Scripts run their commands in order, so a marker written by the last command shows the
+    earlier ones finished (the #35 completion condition). It says nothing about convergence.
+    File size is not used: a Conditions export may legitimately be empty.
+    """
     deadline = time.monotonic() + timeout
-    last = -1
-    while time.monotonic() < deadline:
-        if os.path.exists(path):
-            size = os.path.getsize(path)
-            if size > 0 and size == last:
+    while True:
+        try:
+            with open(path, "rb"):
                 return True
-            last = size
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(poll)
-    return False
 
 
 class SysCADBoundary:
     """The live boundary: process discovery and script dispatch. Tests replace this."""
+
+    def __init__(self, dispatch_timeout=30):
+        self.dispatch_timeout = dispatch_timeout
 
     def instances(self):
         ps = ("Get-CimInstance Win32_Process -Filter \"Name='SysCAD93.exe'\" | "
@@ -76,10 +121,17 @@ class SysCADBoundary:
         return data if isinstance(data, list) else [data]
 
     def dispatch(self, exe, script_path):
-        subprocess.run([exe, "--sendrequired", "--script", script_path], check=True)
+        proc = subprocess.Popen([exe, "--sendrequired", "--script", script_path])
+        try:
+            code = proc.wait(timeout=self.dispatch_timeout)
+        except subprocess.TimeoutExpired:
+            # The sender is left alone: whether SysCAD received or is running the script is unknown.
+            raise DispatchTimeout(f"sender did not return within {self.dispatch_timeout} s")
+        if code != 0:
+            raise DispatchError(f"sender exited with code {code}")
 
     def wait_for_report(self, path, timeout):
-        return wait_until_complete(path, timeout)
+        return wait_for_marker(path, timeout)
 
 
 def dispatch_script(boundary, instance, run_dir, lines):
@@ -93,24 +145,32 @@ def dispatch_script(boundary, instance, run_dir, lines):
 
 
 def _report_script(run_dir, tags):
-    """Write a TagList template; return the ssc line reporting it to a new unique file."""
+    """Write a TagList template; return the script lines (ReportTags, then a Conditions marker),
+    the tag report path and the marker path."""
     for t in tags:
-        if any(c in t for c in '"\r\n'):
+        if any(ord(c) < 32 or c in '"\x7f\x85\u2028\u2029' for c in t):
             raise Refused(f"tag name not accepted: {t!r}")
     token = uuid.uuid4().hex
     template = os.path.join(run_dir, f"template-{token}.csv")
     output = os.path.join(run_dir, f"report-{token}.csv")
+    marker = os.path.join(run_dir, f"done-{token}.csv")
     with open(template, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Tag"])
         for t in tags:
             w.writerow([t])
-    return f'ReportTags(TagList, "{template}", "{output}")', output
+    lines = [f'ReportTags(TagList, "{template}", "{output}")', f'ReportConditions("{marker}")']
+    return lines, output, marker
 
 
 def _read_report(path):
-    with open(path, newline="") as f:
-        rows = list(csv.reader(f))
+    try:
+        with open(path, newline="") as f:
+            rows = list(csv.reader(f))
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        raise Uncertain(f"tag report unreadable after the final marker appeared: {e}")
+    if not rows or len(rows[0]) < 2:
+        raise Uncertain("tag report has no recognisable header")
     return {r[0]: r[1] for r in rows[1:] if len(r) >= 2}
 
 
@@ -125,9 +185,13 @@ def _build(version):
 
 
 def _read_tags(boundary, instance, run_dir, tags, timeout):
-    line, output = _report_script(run_dir, tags)
-    dispatch_script(boundary, instance, run_dir, [line])
-    if not boundary.wait_for_report(output, timeout):
+    """Dispatch one script and wait for its final marker. None means the marker never appeared."""
+    lines, output, marker = _report_script(run_dir, tags)
+    try:
+        dispatch_script(boundary, instance, run_dir, lines)
+    except (DispatchTimeout, DispatchError) as e:
+        raise Uncertain(f"{e}; the script may or may not be running in SysCAD")
+    if not boundary.wait_for_report(marker, timeout):
         return None
     return _read_report(output)
 
@@ -175,6 +239,8 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
             return result("timeout", reason="tag report not complete; not resubmitted")
     except Refused as e:
         return result("refused", reason=str(e))
+    except Uncertain as e:
+        return result("uncertain", reason=f"{e}; not resubmitted, SysCAD not touched")
 
     out = {}
     for t in tags:
@@ -192,7 +258,8 @@ def main(argv=None):
     p.add_argument("--project", required=True)
     p.add_argument("--run-dir", required=True)
     p.add_argument("--tags", nargs="+", required=True)
-    p.add_argument("--timeout", type=float, default=120)
+    p.add_argument("--timeout", type=float, default=120, help="seconds to wait for each script's marker")
+    p.add_argument("--dispatch-timeout", type=float, default=30, help="seconds to wait for the sender to return")
     a = ap.parse_args(argv)
 
     auth = None
@@ -200,7 +267,8 @@ def main(argv=None):
         with open(a.live_authorized) as f:
             auth = json.load(f)
     os.makedirs(a.run_dir, exist_ok=True)
-    r = report_tags(SysCADBoundary(), a.tags, a.run_dir, a.project, auth, a.copilot_session, a.timeout)
+    r = report_tags(SysCADBoundary(a.dispatch_timeout), a.tags, a.run_dir, a.project, auth,
+                    a.copilot_session, a.timeout)
     print(json.dumps(r, indent=2))
     return 0 if r["status"] == "ok" else 1
 
