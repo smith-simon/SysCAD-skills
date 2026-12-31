@@ -12,7 +12,14 @@ the package work.
 Live authorization belongs to one Copilot session, one SysCAD session and one
 project. State its scope when asking; a change to any of these requires new
 authorization. Require exactly one running SysCAD instance and confirm the
-loaded project and build before writes. The AI never starts SysCAD.
+loaded project and build before writes.
+
+These restrictions govern shipped plugin end-user operation: the plugin does
+not start SysCAD or load/switch projects. Maintainer testing is separate and
+may load or switch projects only when the coordinator explicitly authorizes the
+exact running instance, copied project and safe handling. Starting a SysCAD
+instance requires separate explicit authorization. This test authorization
+does not expand plugin permissions.
 
 Use command-line options and command scripts for live actions. Dispatch with
 `--sendrequired --script`; never fall back to `--send`. PowerShell or read-only
@@ -20,7 +27,7 @@ COM may identify the instance, loaded project and solver status only once
 proven. Do not use COM to read other live tags or to change the model, and
 never create a COM object with `Dispatch` or `DispatchEx`.
 
-With live authorization, the permitted commands are `SetTag`, `SetTags`,
+For plugin end-user operations, the permitted commands are `SetTag`, `SetTags`,
 `ReportTags`, `ReportConditions`, `ProcessSetTags`, `GenerateTagReport`,
 `GenerateTrendReport`, `SaveAndCloseReport`, `Solve` (ProBal only),
 `SolveUntilTime`, `SolveUntilCount`, and `SaveScenario` to a new file.
@@ -31,8 +38,11 @@ warn that saving can prune old database revisions.
 Refuse `LoadProject`, `CloseProject`, `Exit`, `ExecuteMacro`, `StartSolve`,
 `StopSolve`, `WaitTime`, `WaitCount`, `WaitTillStop`, `ResetWait`, legacy
 commands, and anything not listed above. In Dynamic mode refuse `Solve()`;
-use a permitted bounded solve. No approval or disposable fixture creates an
-exception to these restrictions.
+use a permitted bounded solve. User approval or a disposable fixture does not
+create an exception to these plugin restrictions. A coordinator-approved
+maintainer test may use project loading/switching only within its named
+copied-project scope; it does not imply permission to solve, write tags or save
+the project.
 
 Use one script at a time and finish it with a report to a new unique file.
 An error stops later commands, including recovery; a timeout does not cancel
