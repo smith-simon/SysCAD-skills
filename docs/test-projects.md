@@ -96,11 +96,24 @@ packaged examples; the copies and vendor content are not in the repository:
   and `GetTagList.csv` (controller case-column CSVs, not the command-script
   TagList format).
 
-These are source observations only; no SysCAD instance was accessed. Opening
-an edited trend, and whether `.lst`, tag CSV, `.trn` or `.ssc` edits are
-overwritten on save or close, remain unverified. In an exclusive live test slot, the
-maintainer should use separate working copies, record the actual build and
-compare each file before editing, after the external edit, after project save,
-and in a separate run after close. Check a trend with the requested tag added
-and then removed opens correctly. Create the report `.ssc` without executing
-it. Do not treat these checks as permission to control a SysCAD session.
+The initial format inspection was read-only. In a later exclusive live slot on
+build 139.37100, the Planning Example was open in the isolated
+`issue-34-20261231-151213-7e5b3262\dynamic-baseline` copy. A separate
+`C:\SysCAD-TestRuns\issue-40-native-11e7cc20d1b6` test folder held the files:
+
+- A copy of `DocsTrend\02 Material Transfer.trn` opened with a known tag added
+  in an unused row. The tag and its value were visible. Closing the trend
+  window left the edited file hash unchanged. After restoring the backup, the
+  same file reopened with the row blank. The restored hash matched the source.
+- A copied `.lst` received one synthetic entry without changing other bytes and
+  was restored from its backup; native `.lst` interpretation was not tested.
+- A tag report `.ssc` and CSV template were created; the script was not
+  executed and no output report was created.
+
+No project save, project close, solve or script dispatch was performed.
+Whether `.lst`, tag CSV, `.trn` or `.ssc` edits are overwritten on project save
+or project close remains unverified. A future test requires an exclusive live
+slot, separate disposable project copies and explicit authorization to save.
+Compare each file before editing, after the external edit, and after the
+approved save; use another fresh copy for close without save. Do not execute
+the creation-only report script.

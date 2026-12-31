@@ -1,8 +1,8 @@
 # Tag Lists and Trends
 
-These are observations from read-only copies of packaged examples, not proof
-that an edited file opens in SysCAD. The example files are not included in this
-repository. Their native behavior on build 139.37100 is unverified.
+The example files are not included in this repository. File observations
+alone do not prove native behavior; the scoped trend test below is the only
+native edit/open result recorded here.
 
 ## Tag list documents
 
@@ -34,7 +34,15 @@ count, numbering, scaling or reload rules from the header alone. If those rules
 are unclear, stop and have the user edit the trend in SysCAD rather than
 inventing them. Do not edit `.trc` control trends.
 
-For both formats, native opening and whether a project save or close overwrites
-external edits are unverified. The same save/close uncertainty applies to tag
-CSVs and command scripts. Warn for an open project and test only on working
-copies in an authorized live test slot.
+On build 139.37100, a disposable copy of the Planning Example's
+`02 Material Transfer.trn` opened with `P_1.Qm (t/h)` added in vacant
+`LineNo` 3, with `TrendNo` -1; the tag and its value were visible. After the
+trend window was closed and the added row removed, the same file reopened with
+that row blank. Closing the trend window did not change the added file's hash.
+This tests one untrended tag and one window close, not other numbering or
+historian settings.
+
+Native opening of an edited `.lst`, and whether a project save or close
+overwrites external edits to `.lst`, tag CSV, `.trn` or `.ssc`, remain
+unverified. A trend window close is not a project save or close. Warn for an
+open project and test only on working copies in an authorized live test slot.

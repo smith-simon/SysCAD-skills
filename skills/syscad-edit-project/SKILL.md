@@ -55,5 +55,5 @@ running it.
 
 For `.lst`, tag CSV, `.trn` and `.ssc`, whether SysCAD overwrites external
 edits on save or close is unverified on build 139.37100. Warn rather than
-claiming the edits are safe from overwrite; report that native acceptance has
-not been checked.
+claiming the edits are safe from overwrite. Report native acceptance only for
+the specific build and example actually tested.
