@@ -2,13 +2,16 @@
 
 ## Status
 
-The read-only live spike ran on SysCAD 9.3 Build `139.37100` using a dedicated
-copy of the Dynamic Planning Example. Command dispatch, project/build readback,
-Conditions export and Excel report generation were exercised. This is
-mechanism-level evidence, not solver or engineering acceptance: no solve, tag
-write or project save was performed.
-The captured counters do not identify a direct solver state, so that #35
-acceptance criterion remains incomplete.
+The live spike ran on SysCAD 9.3 Build `139.37100` using a dedicated copy of
+the Dynamic Planning Example. Command dispatch, project/build readback,
+Conditions export and Excel report generation were exercised. One authorized
+bounded Dynamic solve was used to verify state readback; no tag write or project
+save was performed. This is mechanism-level evidence, not engineering
+acceptance.
+
+The documented `$Solver.AppState.*` tags provide the current application state.
+`ReportTags` returned `Ready` before and after the bounded solve. The transient
+`Solving` state was not sampled during execution.
 
 The proposed test seams were confirmed before recording this protocol:
 
@@ -67,11 +70,18 @@ approved handling path; preserve any user work.
 2. Before each dispatch, count running `SysCAD93.exe` instances. Proceed only
    with exactly one; record its PID and executable path. Do not infer project
    identity from a window title or a remembered PID.
-3. Read project identity and build through `ReportTags` or a regenerated
-   report. The tested readback returned `PlantModel.System.PrjName` and
-   `PlantModel.System.Version`; the Excel feedback included
-   `PlantModel.System.PrjFile`. `GetActiveObject` was unavailable on this
-   build; do not fall back to `Dispatch` or `DispatchEx`.
+3. Read project identity, build and current application state through
+   `ReportTags` or a regenerated report. The tested state tags are
+   `$Solver.AppState.Description`, `$Solver.AppState.Detail.Desc` and
+   `$Solver.AppState.FullDetail.Desc`, documented in the [FS Solver
+   access window](https://help.syscad.net/Solver_Setting_-_FS_Solver) and
+   [Plant Model States](https://help.syscad.net/Plant_Model_-_States).
+   `PlantModel.Status.Total.Error.Count`,
+   `PlantModel.Status.Total.Warning.Count` and
+   `PlantModel.Status.Cnds.Warning.Count` are message counters, not solver
+   state.
+   `GetActiveObject` was unavailable on this build; do not fall back to
+   `Dispatch` or `DispatchEx`.
 4. In a fresh run directory, prepare a no-model-write `.ssc` whose final
    command is `ReportConditions("<unique marker path>.csv")`. Dispatch it with
    the verified executable and exact
@@ -79,9 +89,11 @@ approved handling path; preserve any user work.
    sender's return or exit code as script completion. Require a new,
    readable, complete marker file from this run. Recheck the instance count
    after dispatch.
-5. Read solver-related tags through `ReportTags`, but do not infer convergence
-   or a completed solve from those values. A solve is not part of this
-   read-only spike and requires separate authorization.
+5. Record the AppState tags before and after any separately authorized bounded
+   solve. These are snapshots; a post-run `Ready` value does not prove which
+   states occurred during the run. Do not infer convergence from application
+   state, time or message counts. SysCAD documents AppState change reporting to
+   connected OPC clients; that notification path was not tested here.
 6. Copy a macro-free report workbook to the fresh run directory. Call
    `GenerateTagReport("<disposable workbook path>", "Report1")`, then make
    `ReportConditions("<unique marker path>.csv")` the final command. Verify the
@@ -110,11 +122,11 @@ Before any future live run, the coordinator and user must:
   process/project/build/status observation, no-model-write exports and
   disposable report workbook copies.
 
-Any tag write, solve or project save requires a separate explicit decision and
-authorization. Starting SysCAD or opening, loading, closing or switching a
-project is allowed for maintainer testing only when the coordinator's slot
-explicitly grants that exact safe handling. A Dynamic solve changes simulation
-time and inventories; it was not part of this read-only spike.
+Any tag write or project save requires a separate explicit decision and
+authorization. The bounded `SolveUntilCount(1)` in this spike was separately
+authorized and changed simulation time. Starting SysCAD or opening, loading,
+closing or switching a project is allowed for maintainer testing only when
+the coordinator's slot explicitly grants that exact safe handling.
 
 ## Results Record
 
@@ -125,8 +137,9 @@ time and inventories; it was not part of this read-only spike.
 | Loaded project and build readback | Pass | `Planning Example`; Build `139.37100`; `PlantModel.System.PrjFile` feedback pointed to `C:\SysCAD-TestRuns\issue-35-20261231-141843-a8311f08\planning-example-working\ExamplesDynamic\Planning Example.spf\Project.spj`. |
 | `--sendrequired --script` dispatch and fresh completion marker | Pass | Conditions and tag-report scripts returned sender exit code 0 and produced unique markers in `C:\SysCAD-TestRuns\issue-35-20261231-141843-a8311f08`. |
 | Direct `--sendrequired --project` switch | Fail | Sender returned 0 but the project remained Dynamic Plant Example. The authorized maintainer test switched copies with `LoadProject`; this does not permit that command in plugin end-user operation. |
-| Read-only tag readback | Pass | Planning Example: simulation time 0, step size 600 s, 0 errors, 13 warnings, 0 Conditions warnings. These are tag values, not a solver-state indication. |
-| Direct solver-state detection | Blocked | No direct state tag or native UI/log comparison was captured; the readback does not establish Ready/Running/Paused. COM attachment was unavailable. #35 remains incomplete on this criterion. |
+| Read-only tag readback | Pass | Planning Example: before run, time 0, step size 600 s, 0 errors, 13 warnings, 0 Conditions warnings. |
+| AppState readback around bounded run | Pass | `$Solver.AppState.Description`, `$Solver.AppState.Detail.Desc` and `$Solver.AppState.FullDetail.Desc` all returned `Ready` before and after via `ReportTags`. The authorized `SolveUntilCount(1)` at `2026-12-31 15:02:52 AWST` started at 0 s / 600 s step and returned 1 elapsed step / 600 s, 1 good step, 0 bad steps, `Step.Converged=1`, 0 errors and 7 warnings. The Conditions marker was empty; no save. This verifies pre/post readback, not the transient state or engineering acceptance. |
+| In-flight `Solving` state | Blocked | No state snapshot was taken while the bounded solve was active; scripts were sequential and no OPC observer or UI capture was used. The documented state list includes `Solving`, but its live transition was not verified. The documented OPC notification path was not tested. This run's 1 step / 600 s differs from #33's separate 2 steps / 1200 s observation; endpoints are run-specific. |
 | Planning Example `Report1` Excel export | Pass | Fresh macro-free workbook feedback named Planning Example and Build `139.37100` at `2026-12-31 14:32 AWST`; 3 tags returned, 8 project-specific tag/unit lookups not found. Packaged source workbook hash was unchanged. |
 | Dynamic Plant Example load | Fail for this license | `HeatCalculations=On`; Energy Balance license errors and startup failure, plus reaction/species errors. Not clean acceptance evidence. |
 | Read-only COM attachment | Blocked | `GetActiveObject("SysCADSimulator93.Application")` returned “Operation unavailable”; no `Dispatch`/`DispatchEx` fallback. |
