@@ -59,6 +59,36 @@ function Assert-SysCadTestProjectMarker {
     }
 }
 
+function Assert-SysCadTestProjectConfigs {
+    param([string]$Root)
+
+    foreach ($entry in $projects) {
+        $projectPath = Join-Path $Root $entry.Destination
+        $projectFile = Join-Path $projectPath "Project.spj"
+        $cfgLine = Get-Content -LiteralPath $projectFile |
+            Where-Object { $_ -match '^CfgFile=' } |
+            Select-Object -First 1
+
+        if (-not $cfgLine) {
+            throw "Project.spj has no CfgFile setting: $projectFile"
+        }
+
+        $cfgSetting = ($cfgLine -replace '^CfgFile=', '').Trim()
+        $cfgSetting = $cfgSetting.Replace('$Prj', $projectPath)
+        $cfgSetting = $cfgSetting.Replace('/', '\')
+        $cfgPath = [IO.Path]::GetFullPath($cfgSetting)
+
+        if (-not (Test-Path -LiteralPath $cfgPath -PathType Leaf)) {
+            throw "Configured Cfg file not found: $cfgPath"
+        }
+
+        $speciesDatabase = Join-Path (Split-Path -Parent $cfgPath) "SysCAD.93.db3"
+        if (-not (Test-Path -LiteralPath $speciesDatabase -PathType Leaf)) {
+            throw "Species database not found beside Cfg: $speciesDatabase"
+        }
+    }
+}
+
 if (-not (Test-Path -LiteralPath $SysCadRoot -PathType Container)) {
     throw "SysCAD installation root not found: $SysCadRoot"
 }
@@ -79,53 +109,94 @@ if (
 }
 
 foreach ($entry in $projects + $cfgDirectories) {
-    $sourcePath = Join-Path $SysCadRoot $entry.Source
-    if (-not (Test-Path -LiteralPath $sourcePath)) {
+    $sourcePath = Join-Path $sourceRoot $entry.Source
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Container)) {
         throw "Required packaged example path not found: $sourcePath"
     }
 }
+Assert-SysCadTestProjectConfigs -Root $sourceRoot
 
-if ($Reset -and (Test-Path -LiteralPath $DestinationRoot)) {
-    Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $DestinationRoot -Action "reset"
-    Remove-Item -LiteralPath $DestinationRoot -Recurse -Force
-} elseif (Test-Path -LiteralPath $DestinationRoot) {
-    Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $DestinationRoot -Action "reuse"
+$destinationExists = Test-Path -LiteralPath $destinationRootFull
+if ($destinationExists) {
+    $action = if ($Reset) { "reset" } else { "reuse" }
+    Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $destinationRootFull -Action $action
 }
 
-New-Item -ItemType Directory -Force -Path $DestinationRoot | Out-Null
+$parent = Split-Path -Parent $destinationRootFull
+New-Item -ItemType Directory -Force -Path $parent | Out-Null
+$id = [guid]::NewGuid().ToString()
+$stagingRoot = Join-Path $parent ".syscad-test-projects-stage-$id"
+$backupRoot = Join-Path $parent ".syscad-test-projects-backup-$id"
+$stageCreated = $false
 
-foreach ($entry in $projects + $cfgDirectories) {
-    $sourcePath = Join-Path $SysCadRoot $entry.Source
-    $destinationPath = Join-Path $DestinationRoot $entry.Destination
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destinationPath) | Out-Null
-    Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Recurse -Force
+try {
+    New-Item -ItemType Directory -Path $stagingRoot | Out-Null
+    $stageCreated = $true
+    if (-not $Reset -and $destinationExists) {
+        Get-ChildItem -LiteralPath $destinationRootFull -Force |
+            Copy-Item -Destination $stagingRoot -Recurse -Force
+    }
+
+    foreach ($entry in $projects + $cfgDirectories) {
+        $sourcePath = Join-Path $sourceRoot $entry.Source
+        $destinationPath = Join-Path $stagingRoot $entry.Destination
+        New-Item -ItemType Directory -Force -Path $destinationPath | Out-Null
+        Get-ChildItem -LiteralPath $sourcePath -Force -Recurse | ForEach-Object {
+            $relativePath = $_.FullName.Substring($sourcePath.Length).TrimStart('\')
+            $target = Join-Path $destinationPath $relativePath
+            if ($_.PSIsContainer) {
+                New-Item -ItemType Directory -Force -Path $target | Out-Null
+            } else {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+                Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+                if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
+                    throw "Copied file not found: $target"
+                }
+                if ((Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+                    throw "Copied file does not match source: $target"
+                }
+            }
+        }
+    }
+    Assert-SysCadTestProjectConfigs -Root $stagingRoot
+
+    Set-Content -LiteralPath (Join-Path $stagingRoot ".syscad-test-projects.marker") -Value "SysCAD-TestProjects"
+    if ((Test-Path -LiteralPath $destinationRootFull) -ne $destinationExists) {
+        throw "Destination changed during preparation: $destinationRootFull"
+    }
+    if ($destinationExists) {
+        Assert-SysCadTestProjectMarker -MarkerPath $markerPath -DestinationRoot $destinationRootFull -Action "replace"
+        [IO.Directory]::Move($destinationRootFull, $backupRoot)
+    }
+    try {
+        [IO.Directory]::Move($stagingRoot, $destinationRootFull)
+    } catch {
+        $replacementError = $_
+        if ($destinationExists) {
+            try {
+                [IO.Directory]::Move($backupRoot, $destinationRootFull)
+            } catch {
+                throw "Replacement failed: $replacementError. Restoration failed: $_. Original fixtures remain at $backupRoot"
+            }
+        }
+        throw $replacementError
+    }
+
+    if ($destinationExists) {
+        try {
+            Remove-Item -LiteralPath $backupRoot -Recurse -Force
+        } catch {
+            Write-Warning "Prepared projects, but could not remove backup at ${backupRoot}: $_"
+        }
+    }
+} finally {
+    if ($stageCreated -and (Test-Path -LiteralPath $stagingRoot)) {
+        try {
+            Remove-Item -LiteralPath $stagingRoot -Recurse -Force
+        } catch {
+            Write-Warning "Could not remove staging directory at ${stagingRoot}: $_"
+        }
+    }
 }
 
-foreach ($entry in $projects) {
-    $projectPath = Join-Path $DestinationRoot $entry.Destination
-    $projectFile = Join-Path $projectPath "Project.spj"
-    $cfgLine = Get-Content -LiteralPath $projectFile |
-        Where-Object { $_ -match '^CfgFile=' } |
-        Select-Object -First 1
-
-    if (-not $cfgLine) {
-        throw "Project.spj has no CfgFile setting: $projectFile"
-    }
-
-    $cfgSetting = ($cfgLine -replace '^CfgFile=', '').Trim()
-    $cfgSetting = $cfgSetting.Replace('$Prj', $projectPath)
-    $cfgSetting = $cfgSetting.Replace('/', '\')
-    $cfgPath = [IO.Path]::GetFullPath($cfgSetting)
-
-    if (-not (Test-Path -LiteralPath $cfgPath -PathType Leaf)) {
-        throw "Configured Cfg file not found: $cfgPath"
-    }
-
-    $speciesDatabase = Join-Path (Split-Path -Parent $cfgPath) "SysCAD.93.db3"
-    if (-not (Test-Path -LiteralPath $speciesDatabase -PathType Leaf)) {
-        throw "Species database not found beside Cfg: $speciesDatabase"
-    }
-}
-
-Set-Content -LiteralPath $markerPath -Value "SysCAD-TestProjects"
 Write-Output "Prepared SysCAD test projects at $DestinationRoot"

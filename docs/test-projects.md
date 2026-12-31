@@ -44,9 +44,14 @@ The script does not commit vendor content. It copies:
 Issue #34 used separate fresh copies of Water Treatment and Planning and their
 Cfg folders for its live checks.
 
-Working copies may be edited or opened in SysCAD. `-Reset` removes the resolved
-destination root and recopies all selected projects and dependencies from
-`C:\SysCAD139`; only use it for the dedicated test-project destination.
+Working copies may be edited or opened in SysCAD. Close SysCAD before preparing
+or replacing them. The script validates the source and staged configurations
+and checks each copied source file's hash before replacing a marked destination;
+without `-Reset`, additional destination files are retained. `-Reset` replaces
+the destination with fresh copies and discards its previous contents, so use it
+only for the dedicated test-project destination.
+If replacement and restoration both fail, the error gives the retained backup
+path. Failed temporary-directory cleanup is reported as a warning.
 
 ## Restore after testing
 
@@ -71,8 +76,8 @@ Do not modify the installed `C:\SysCAD139\Examples` or
   | Dynamic archive configuration | Foundry Example | `.sac` and Cfg copied; live reload remains |
   | Tag lists, trends and Excel reports | Dynamic Plant, Foundry and Planning examples | Planning trend open and scoped save/close behavior checked; edited `.lst` reload and Excel reports remain unverified |
 
-- The setup helper validates each copied `Project.spj` Cfg path and requires
-  `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
+- The setup helper validates each source and staged `Project.spj` Cfg path and
+  requires `SysCAD.93.db3` beside that Cfg. It does not open or compile projects.
 - Live acceptance requires the maintainer's full licence and SysCAD build
   `139.37100`, with license options matching the selected project's settings.
   Planning Example loaded with `HeatCalculations=Off` on a seat without Energy

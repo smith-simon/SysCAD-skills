@@ -164,4 +164,87 @@ Describe "Prepare-SysCADTestProjects" {
 
         $threw | Should Be $true
     }
+
+    It "preserves existing fixtures when a new project's Cfg is missing" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+
+        $project = Join-Path $destination "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj"
+        Set-Content -LiteralPath $project -Value "existing working copy"
+        Remove-Item -LiteralPath (Join-Path $source "ExamplesDynamic\CfgFiles\Dynamic Planning Example.cfg")
+
+        foreach ($reset in @($true, $false)) {
+            $threw = $false
+            $message = ""
+            try {
+                & $script -SysCadRoot $source -DestinationRoot $destination -Reset:$reset
+            } catch {
+                $threw = $true
+                $message = $_.Exception.Message
+            }
+
+            $threw | Should Be $true
+            $message | Should Match "Configured Cfg file not found"
+            Get-Content -Raw -LiteralPath $project | Should Match "existing working copy"
+        }
+    }
+
+    It "reuses a marked destination while retaining additional files" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        $project = Join-Path $destination "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj"
+        $extra = Join-Path $destination "Examples\03 UnitModels\Cooling Tower Example.spf\extra.txt"
+        Set-Content -LiteralPath $project -Value "changed working copy"
+        Set-Content -LiteralPath $extra -Value "keep"
+
+        & $script -SysCadRoot $source -DestinationRoot $destination
+
+        Get-Content -Raw -LiteralPath $project | Should Match "PrjSolverMode=ProBal"
+        Get-Content -Raw -LiteralPath $extra | Should Match "keep"
+    }
+
+    It "preserves existing fixtures when a required copy is missing, corrupt, or fails" {
+        $script = "$PSScriptRoot\..\scripts\Prepare-SysCADTestProjects.ps1"
+        & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        $project = Join-Path $destination "Examples\03 UnitModels\Cooling Tower Example.spf\Project.spj"
+        Set-Content -LiteralPath $project -Value "existing working copy"
+
+        Mock Copy-Item {} -ParameterFilter {
+            $LiteralPath -like "*Dynamic Planning Example.cfg"
+        }
+        $message = ""
+        try {
+            & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        } catch {
+            $message = $_.Exception.Message
+        }
+        $message | Should Match "Copied file not found"
+        Get-Content -Raw -LiteralPath $project | Should Match "existing working copy"
+
+        Mock Copy-Item { Set-Content -LiteralPath $Destination -Value "corrupted" } -ParameterFilter {
+            $LiteralPath -like "*Dynamic Planning Example.cfg"
+        }
+        $message = ""
+        try {
+            & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        } catch {
+            $message = $_.Exception.Message
+        }
+        $message | Should Match "Copied file does not match"
+        Get-Content -Raw -LiteralPath $project | Should Match "existing working copy"
+
+        Mock Copy-Item { throw "simulated copy failure" } -ParameterFilter {
+            $LiteralPath -like "*Dynamic Planning Example.cfg"
+        }
+
+        $message = ""
+        try {
+            & $script -SysCadRoot $source -DestinationRoot $destination -Reset
+        } catch {
+            $message = $_.Exception.Message
+        }
+
+        $message | Should Match "simulated copy failure"
+        Get-Content -Raw -LiteralPath $project | Should Match "existing working copy"
+    }
 }
