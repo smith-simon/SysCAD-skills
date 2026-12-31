@@ -43,8 +43,9 @@ it says nothing about convergence). Read its JSON:
   (timeout, failure or interruption). Nothing was dispatched. A timeout does
   not cancel the original script, so never retry. Locks are per SysCAD instance
   and shared by all helper processes and Copilot sessions through one fixed
-  machine-wide lock directory (`%PROGRAMDATA%\syscad-skills\live-state`; there is
-  no option to change it, and a different directory would defeat the lock). Only after the
+  machine-wide lock directory (the Windows ProgramData known folder, `syscad-skills\live-state`;
+  not read from any environment variable, no option to change it, and the helper
+  refuses if it cannot be resolved or written, because a different directory would defeat the lock). Only after the
   **user** says they checked SysCAD (no script running, solver idle) may you run
   `python scripts/live_control.py clear-block --live-authorized <auth.json>
   --copilot-session <id> --user-verified-idle "<what they checked>"`, which

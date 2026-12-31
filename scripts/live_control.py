@@ -413,14 +413,51 @@ def report_tags(boundary, tags, run_dir, workspace_project, authorization, copil
     return result("ok", build=version, loaded_project=loaded, warnings=warnings, tags=out)
 
 
+class StateDirUnavailable(Exception):
+    pass
+
+
+def _known_folder_program_data():
+    """ProgramData as Windows reports it (SHGetKnownFolderPath), not from an environment variable."""
+    if os.name != "nt":
+        raise StateDirUnavailable("the machine-wide lock directory needs Windows (known folder API)")
+    import ctypes
+    from ctypes import wintypes
+    folder_id = (ctypes.c_ubyte * 16).from_buffer_copy(
+        uuid.UUID("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97").bytes_le)  # FOLDERID_ProgramData
+    out = ctypes.c_void_p()
+    shell, ole = ctypes.windll.shell32, ctypes.windll.ole32
+    shell.SHGetKnownFolderPath.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE,
+                                           ctypes.POINTER(ctypes.c_void_p)]
+    shell.SHGetKnownFolderPath.restype = ctypes.c_long
+    hr = shell.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(out))
+    try:
+        path = ctypes.wstring_at(out.value) if hr == 0 and out.value else None
+    finally:
+        ole.CoTaskMemFree(out)
+    if not path:
+        raise StateDirUnavailable(f"could not resolve the ProgramData known folder (HRESULT {hr})")
+    return path
+
+
 def default_state_dir():
     """The one lock namespace for every production invocation on this machine.
 
-    Deliberately not configurable from the CLI or per-user variables (LOCALAPPDATA, TEMP, cwd): a
-    different directory would be a different lock and permit simultaneous dispatch. `state_dir`
-    arguments on the functions exist only so tests can stay out of this directory.
+    Resolved from the Windows ProgramData known folder, never from an environment variable (a
+    process could set PROGRAMDATA, LOCALAPPDATA, TEMP, ... differently and so split the lock).
+    Raises StateDirUnavailable if it cannot be resolved or written; callers must not fall back.
+    `state_dir` arguments on the functions exist only so tests can stay out of this directory.
     """
-    return os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "syscad-skills", "live-state")
+    path = os.path.join(_known_folder_program_data(), "syscad-skills", "live-state")
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, f".probe-{os.getpid()}")
+        with open(probe, "w"):
+            pass
+        os.remove(probe)
+    except OSError as e:
+        raise StateDirUnavailable(f"lock directory {path} is not accessible: {e}")
+    return path
 
 
 def main(argv=None):
@@ -444,13 +481,18 @@ def main(argv=None):
     if a.live_authorized:
         with open(a.live_authorized) as f:
             auth = json.load(f)
+    try:
+        state_dir = default_state_dir()
+    except StateDirUnavailable as e:
+        print(json.dumps({"status": "refused", "reason": f"{e}; nothing dispatched"}, indent=2))
+        return 1
     if a.command == "clear-block":
-        r = clear_block(SysCADBoundary(), auth, a.copilot_session, default_state_dir(), a.user_verified_idle)
+        r = clear_block(SysCADBoundary(), auth, a.copilot_session, state_dir, a.user_verified_idle)
         print(json.dumps(r, indent=2))
         return 0 if r["status"] in ("cleared", "nothing-to-clear") else 1
     os.makedirs(a.run_dir, exist_ok=True)
     r = report_tags(SysCADBoundary(a.dispatch_timeout), a.tags, a.run_dir, a.project, auth,
-                    a.copilot_session, default_state_dir(), a.timeout)
+                    a.copilot_session, state_dir, a.timeout)
     print(json.dumps(r, indent=2))
     return 0 if r["status"] == "ok" else 1
 

@@ -334,6 +334,34 @@ class LockNamespaceAndOwnerTests(unittest.TestCase):
             seen.add(out.stdout.strip())
         self.assertEqual(len(seen), 1, seen)
 
+    def test_environment_variables_cannot_split_the_lock_namespace(self):
+        code = "import sys; sys.path.insert(0, r'%s')\nimport live_control as lc; print(lc.default_state_dir())" % (
+            os.path.join(REPO, "scripts"))
+        seen = set()
+        for i in range(3):
+            env = dict(os.environ, PROGRAMDATA=os.path.join(self.tmp.name, f"pd{i}"),
+                       ALLUSERSPROFILE=os.path.join(self.tmp.name, f"au{i}"))
+            out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                                 cwd=self.tmp.name)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            seen.add(out.stdout.strip())
+        self.assertEqual(len(seen), 1, seen)
+        self.assertNotIn(self.tmp.name, seen.pop())
+
+    def test_unresolvable_or_inaccessible_lock_directory_fails_explicitly(self):
+        with unittest.mock.patch.object(lc, "_known_folder_program_data",
+                                        side_effect=lc.StateDirUnavailable("no known folder")):
+            with self.assertRaises(lc.StateDirUnavailable):
+                lc.default_state_dir()
+            with unittest.mock.patch("sys.stdout"):
+                self.assertEqual(lc.main(["clear-block", "--copilot-session", "c",
+                                          "--user-verified-idle", "x"]), 1)
+        blocked = os.path.join(self.tmp.name, "file")
+        open(blocked, "w").close()  # a file where the directory must go
+        with unittest.mock.patch.object(lc, "_known_folder_program_data", return_value=blocked):
+            with self.assertRaises(lc.StateDirUnavailable):
+                lc.default_state_dir()
+
     def test_cli_has_no_way_to_choose_another_state_dir(self):
         for cmd in (["report-tags", "--copilot-session", "c", "--project", "p", "--run-dir", "r",
                      "--tags", "A"], ["clear-block", "--copilot-session", "c", "--user-verified-idle", "x"]):
