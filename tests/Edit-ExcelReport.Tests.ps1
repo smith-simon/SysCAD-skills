@@ -168,6 +168,70 @@ with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
         (Get-FileHash $script:book).Hash | Should Be $h
     }
 
+    It "recognises single-quoted and spaced attributes, refusing a typed empty cell instead of duplicating t" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + "><sheetData><row r = '2'><c r = 'A2' s='4'/></row></sheetData></worksheet>")
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.Tag") | Out-Null
+        $script:exitCode | Should Be 0
+        (Get-Sheet $script:book) | Should Be ('<worksheet ' + $ns + "><sheetData><row r = '2'><c r = 'A2' s='4' t=`"inlineStr`"><is><t>T.Tag</t></is></c></row></sheetData></worksheet>")
+
+        $xml = '<worksheet ' + $ns + "><sheetData><row r=`"2`"><c r=`"A2`" t = 's'/></row></sheetData></worksheet>"
+        Set-SheetXml $script:book $xml
+        $h = (Get-FileHash $script:book).Hash
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.Tag") | Out-Null
+        $script:exitCode | Should Be 2
+        (Get-FileHash $script:book).Hash | Should Be $h
+    }
+
+    It "refuses a value that is not valid XML text" {
+        $h = (Get-FileHash $script:book).Hash
+        foreach ($v in "A$([char]1)B", "A$([char]0xFFFE)B") {
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", $v) | Out-Null
+            $script:exitCode | Should Be 2
+        }
+        (Get-FileHash $script:book).Hash | Should Be $h
+    }
+
+    It "refuses a merged cell that is not the top-left anchor but allows the anchor" {
+        $ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        Set-SheetXml $script:book ('<worksheet ' + $ns + '><sheetData><row r="2"/></sheetData><mergeCells count="1"><mergeCell ref="A2:B3"/></mergeCells></worksheet>')
+        $h = (Get-FileHash $script:book).Hash
+        foreach ($c in "B2", "A3", "B3") {
+            Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", $c, "--value", "T") | Out-Null
+            $script:exitCode | Should Be 2
+        }
+        (Get-FileHash $script:book).Hash | Should Be $h
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 0
+    }
+
+    It "grows the worksheet dimension to include a new cell outside it" {
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "D5", "--value", "T") | Out-Null
+        (Get-Sheet $script:book).Contains('<dimension ref="A1:D5"/>') | Should Be $true
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "B2", "--value", "T") | Out-Null
+        $script:exitCode | Should Be 2
+        (Get-Sheet $script:book).Contains('<dimension ref="A1:D5"/>') | Should Be $true
+    }
+
+    It "preserves the ZIP archive comment" {
+        & python -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'a');z.comment=b'keep me';z.close()" $script:book
+        Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T") | Out-Null
+        & python -c "import sys,zipfile;print(zipfile.ZipFile(sys.argv[1]).comment.decode())" $script:book | Should Be "keep me"
+    }
+
+    It "matches git-tracked files literally, so a bracketed name is not matched by another tracked file" {
+        $repo = Join-Path $script:work "repo2"
+        New-Item -ItemType Directory $repo | Out-Null
+        New-Workbook (Join-Path $repo "Report1.xlsm")
+        $target = Join-Path $repo "Report[1].xlsm"
+        New-Workbook $target
+        & git -C $repo init -q
+        & git -C $repo add Report1.xlsm
+        $r = Invoke-Editor @("--workbook", $target, "--sheet", "Report", "--cell", "A2", "--value", "T")
+        $r.status | Should Be "edited"
+        $r.backup | Should Not BeNullOrEmpty
+    }
+
     It "backs up a workbook not in git without overwriting earlier backups, and skips the backup when it is tracked" {
         Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "A2", "--value", "T.One") | Out-Null
         $r = Invoke-Editor @("--workbook", $script:book, "--sheet", "Report", "--cell", "C3", "--value", "T.Two")

@@ -44,20 +44,40 @@ def children(masked, pattern, what):
     return found
 
 
+def attr(tag, name):
+    m = re.search(r"(?<![\w:])%s\s*=\s*(?:\"([^\"]*)\"|'([^']*)')" % re.escape(name), tag)
+    return None if m is None else (m.group(1) if m.group(1) is not None else m.group(2))
+
+
+def parse_ref(ref):
+    m = re.fullmatch(r"([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?", ref or "")
+    if not m:
+        raise Refused(f"cannot parse range '{ref}'")
+    return (col_index(m.group(1)), int(m.group(2)),
+            col_index(m.group(3) or m.group(1)), int(m.group(4) or m.group(2)))
+
+
+def col_name(n):
+    s = ""
+    while n:
+        n, rem = divmod(n - 1, 26)
+        s = chr(65 + rem) + s
+    return s
+
+
 def sheet_part(z, sheet):
     wb = mask(z.read("xl/workbook.xml").decode("utf-8"))
     rels = mask(z.read("xl/_rels/workbook.xml.rels").decode("utf-8"))
     match = None
     for m in re.finditer(r"<sheet\b[^>]*?/>", wb):
-        name = re.search(r'\bname="([^"]*)"', m.group(0))
-        rid = re.search(r'\br:id="([^"]*)"', m.group(0))
-        if name and rid and name.group(1) == escape(sheet, {'"': "&quot;"}):
-            match = rid.group(1)
+        name, rid = attr(m.group(0), "name"), attr(m.group(0), "r:id")
+        if name is not None and rid is not None and name == escape(sheet, {'"': "&quot;"}):
+            match = rid
     if match is None:
         raise Refused(f"sheet '{sheet}' not found")
     for m in re.finditer(r"<Relationship\b[^>]*?/>", rels):
-        if re.search(r'\bId="%s"' % re.escape(match), m.group(0)):
-            target = re.search(r'\bTarget="([^"]*)"', m.group(0)).group(1)
+        if attr(m.group(0), "Id") == match:
+            target = attr(m.group(0), "Target") or ""
             part = target[1:] if target.startswith("/") else posixpath.normpath("xl/" + target)
             if part in z.namelist():
                 return part
@@ -65,9 +85,11 @@ def sheet_part(z, sheet):
 
 
 def edit_sheet(xml, cell, value):
-    row_no = int(re.search(r"\d+", cell).group(0))
-    text = escape(value)
-    space = ' xml:space="preserve"' if text != text.strip() else ""
+    if re.search("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", value):
+        raise Refused("value contains characters that are not valid in XML text")
+    col, row_no = col_index(cell), int(re.search(r"\d+", cell).group(0))
+    text = escape(value, {"\r": "&#13;"})
+    space = ' xml:space="preserve"' if re.search(r"^\s|\s$|[\t\n]", value) else ""
     inline = ' t="inlineStr"><is><t%s>%s</t></is></c>' % (space, text)
 
     def new_cell():
@@ -78,6 +100,13 @@ def edit_sheet(xml, cell, value):
     if len(sds) != 1 or len(re.findall(r"<sheetData\b", m)) != 1:
         raise Refused("worksheet data not in a recognised form")
     sd = sds[0]
+    for mc in re.finditer(r"<mergeCell\b[^>]*?/>", m):
+        c1, r1, c2, r2 = parse_ref(attr(mc.group(0), "ref"))
+        if c1 <= col <= c2 and r1 <= row_no <= r2 and (col, row_no) != (c1, r1):
+            raise Refused(f"cell {cell} is inside a merged range but is not its top-left cell")
+    dims = list(re.finditer(r"<dimension\b[^>]*?/>", m))
+    if len(dims) > 1 or (dims and dims[0].end() > sd.start()):
+        raise Refused("worksheet dimension not in a recognised form")
     start = sd.start() + len("<sheetData>") if not sd.group(0).endswith("/>") else sd.end()
     end = sd.end() - len("</sheetData>") if not sd.group(0).endswith("/>") else sd.end()
     body, mbody = xml[start:end], m[start:end]
@@ -85,10 +114,10 @@ def edit_sheet(xml, cell, value):
 
     new_body = body + '<row r="%d">%s</row>' % (row_no, new_cell())
     for rm in rows:
-        r = re.search(r'(?<![\w:])r="(\d+)"', mbody[rm.start():rm.end()].split(">")[0])
-        if not r:
+        r = attr(mbody[rm.start():rm.end()].split(">")[0], "r")
+        if not r or not r.isdigit():
             raise Refused("row without a row number")
-        n = int(r.group(1))
+        n = int(r)
         if n < row_no:
             continue
         if n > row_no:
@@ -96,7 +125,16 @@ def edit_sheet(xml, cell, value):
         else:
             new_body = body[: rm.start()] + edit_row(body[rm.start():rm.end()], mbody[rm.start():rm.end()], cell, new_cell, inline) + body[rm.end():]
         break
-    return xml[: sd.start()] + "<sheetData>" + new_body + "</sheetData>" + xml[sd.end():]
+    out = xml[: sd.start()] + "<sheetData>" + new_body + "</sheetData>" + xml[sd.end():]
+    if dims:
+        c1, r1, c2, r2 = parse_ref(attr(dims[0].group(0), "ref"))
+        if not (c1 <= col <= c2 and r1 <= row_no <= r2):
+            c1, r1, c2, r2 = min(c1, col), min(r1, row_no), max(c2, col), max(r2, row_no)
+            ref = f"{col_name(c1)}{r1}:{col_name(c2)}{r2}"
+            tag = re.sub(r"((?<![\w:])ref\s*=\s*)([\"'])[^\"']*\2", lambda t: t.group(1) + t.group(2) + ref + t.group(2),
+                         xml[dims[0].start():dims[0].end()])
+            out = out[: dims[0].start()] + tag + out[dims[0].end():]
+    return out
 
 
 def edit_row(row, mrow, cell, new_cell, inline):
@@ -108,9 +146,11 @@ def edit_row(row, mrow, cell, new_cell, inline):
     for cm in children(minner, r"<c\b[^>]*?(?:/>|>.*?</c>)", "row cells"):
         s, e = head_end + cm.start(), head_end + cm.end()
         opening = mrow[s:e].split(">")[0]
-        ref = re.search(r'(?<![\w:])r="([A-Z]+\d+)"', opening).group(1)
+        ref = attr(opening, "r")
+        if ref is None or not re.fullmatch(r"[A-Z]+\d+", ref):
+            raise Refused("cell without a recognised reference")
         if ref == cell:
-            if not mrow[s:e].endswith("/>") or re.search(r'(?<![\w:])t="', opening):
+            if not mrow[s:e].endswith("/>") or attr(opening, "t") is not None:
                 raise Refused(f"cell {cell} is not empty")
             return row[:s] + row[s:e - 2].rstrip() + inline + row[e:]
         if col_index(ref) > col_index(cell):
@@ -119,8 +159,8 @@ def edit_row(row, mrow, cell, new_cell, inline):
 
 def in_git(path):
     try:
-        r = subprocess.run(["git", "-C", os.path.dirname(path), "ls-files", "--error-unmatch", os.path.basename(path)],
-                           capture_output=True)
+        r = subprocess.run(["git", "-C", os.path.dirname(path), "ls-files", "--error-unmatch", "--",
+                            ":(literal)" + os.path.basename(path)], capture_output=True)
         return r.returncode == 0
     except OSError:
         return False
@@ -154,10 +194,11 @@ def run(args):
         os.close(fd)
         try:
             with zipfile.ZipFile(tmp, "w") as out:
+                out.comment = z.comment
                 for info in z.infolist():
                     out.writestr(info, new_sheet if info.filename == part else z.read(info.filename))
             with zipfile.ZipFile(tmp) as chk, zipfile.ZipFile(path) as orig:
-                if chk.testzip() or chk.namelist() != orig.namelist() or any(
+                if chk.testzip() or chk.namelist() != orig.namelist() or chk.comment != orig.comment or any(
                         chk.read(n) != orig.read(n) for n in names if n != part):
                     raise Refused("verification of the rewritten workbook failed")
             backup = None if in_git(path) else make_backup(path)
