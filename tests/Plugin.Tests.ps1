@@ -131,6 +131,8 @@ Describe "syscad-clarify packaging" {
         $skill = Get-Content -Raw $script:inspectSkillPath
         $skill | Should Match "(?i)database-and-inspection\.md"
         $skill | Should Match "(?i)construction-and-handoff\.md"
+        $skill | Should Match "(?i)Inspect-ModelDatabase\.py"
+        Test-Path -LiteralPath (Join-Path $script:repoRoot "scripts\Inspect-ModelDatabase.py") | Should Be $true
     }
 
     It "distinguishes earlier evidence from an untested target build" {

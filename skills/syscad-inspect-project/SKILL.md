@@ -14,6 +14,12 @@ Use this skill to help a user understand a SysCAD project without changing it.
 - Ask for project files or a tag export when needed for the user's question.
 - Do not change flowsheet structure or model values.
 
+When a workspace project uses `ModelData.db3`, use the read-only inspection
+script at `scripts/Inspect-ModelDatabase.py`. Pass `--database <path>` for a
+known database or `--workspace <path>` for project discovery. In project
+discovery, ask the user to choose if more than one `.spf` folder is found.
+The script does not cache results and refuses write SQL.
+
 Read only the relevant references:
 
 - Project selection, CFG and file roles: [project files](../../knowledge/project/files-and-configuration.md).
